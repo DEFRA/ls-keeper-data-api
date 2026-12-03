@@ -7,8 +7,9 @@ using System.Diagnostics;
 namespace KeeperData.Infrastructure.Services;
 
 /// <summary>
-/// Caches the normalised SAM read model (Party, Holding, PartyRole, Herd, HoldingAnimalProfile)
-/// published by the data bridge, which is the source of a user's current CPH associations.
+/// Caches the normalised SAM read model (Party, PartyContact, Holding, PartyRole, Herd,
+/// HoldingAnimalProfile) published by the data bridge, which is the source of a user's current CPH
+/// associations.
 /// </summary>
 public class ReadModelSqliteCacheService : SqliteCacheService, IReadModelSqliteCacheService
 {
