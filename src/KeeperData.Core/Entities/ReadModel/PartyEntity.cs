@@ -10,5 +10,4 @@ public class PartyEntity
     public string? GivenName { get; set; }
     public string? FamilyName { get; set; }
     public string? OrganisationName { get; set; }
-    public string? Email { get; set; }
 }

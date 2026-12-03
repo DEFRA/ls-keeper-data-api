@@ -7,8 +7,9 @@ using System.Diagnostics;
 namespace KeeperData.Infrastructure.Services;
 
 /// <summary>
-/// Caches the normalised SAM read model (Party, Holding, PartyRole, Herd, HoldingAnimalProfile)
-/// published by the data bridge, which is the source of a user's current CPH associations.
+/// Caches the normalised SAM read model (Party, PartyContact, Holding, PartyRole, Herd,
+/// HoldingAnimalProfile) published by the data bridge, which is the source of a user's current CPH
+/// associations.
 /// </summary>
 public class ReadModelSqliteCacheService : SqliteCacheService, IReadModelSqliteCacheService
 {
@@ -31,7 +32,10 @@ public class ReadModelSqliteCacheService : SqliteCacheService, IReadModelSqliteC
 
     protected override string TimestampFormat => "yyyyMMddHHmmss";
 
-    protected override string RowCountSql => "SELECT COUNT(*) FROM Party";
+    // PartyContact is named only so that its absence fails validation. A read model exported before
+    // the bridge wrote that table would otherwise load, and then every contact lookup would fail
+    // against it; failing here keeps the previous copy in service and retries on the next refresh.
+    protected override string RowCountSql => "SELECT (SELECT COUNT(*) FROM Party), (SELECT 1 FROM PartyContact LIMIT 1)";
 
     protected override string CacheName => "Read model";
 

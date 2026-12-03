@@ -1,3 +1,4 @@
+using KeeperData.Core.Entities.ReadModel;
 using KeeperData.Core.Storage.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -152,6 +153,16 @@ public class FakeSqliteArtifactSource : ISqliteArtifactSource
                     HoldingId TEXT NOT NULL,
                     AnimalSpeciesCode TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS PartyContact (
+                    PartyId TEXT NOT NULL,
+                    Type TEXT NOT NULL,
+                    Value TEXT NOT NULL,
+                    Ordinal INTEGER NOT NULL,
+                    PRIMARY KEY (PartyId, Type, Value)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_party_contact_type_value ON PartyContact (Type, Value);
                 """;
             await schemaCmd.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -196,8 +207,15 @@ public class FakeSqliteArtifactSource : ISqliteArtifactSource
                 holdingCmd.Parameters.Add(new SqliteParameter("$OsMapReference", (object?)h.OsMapReference ?? DBNull.Value));
                 await holdingCmd.ExecuteNonQueryAsync(cancellationToken);
 
-                // 2. Insert Party
+                // 2. Insert Party, carrying the first of each contact list as the bridge does
                 var p = h.Party;
+                var contacts = new (string Type, List<string> Values)[]
+                {
+                    (PartyContactEntity.EmailType, ContactValues(p.Email, isEmail: true)),
+                    (PartyContactEntity.MobileType, ContactValues(p.Mobile, isEmail: false)),
+                    (PartyContactEntity.TelephoneType, ContactValues(p.Telephone, isEmail: false))
+                };
+
                 await using var partyCmd = connection.CreateCommand();
                 partyCmd.Transaction = transaction;
                 partyCmd.CommandText = """
@@ -216,9 +234,9 @@ public class FakeSqliteArtifactSource : ISqliteArtifactSource
                 partyCmd.Parameters.Add(new SqliteParameter("$Initials", (object?)p.Initials ?? DBNull.Value));
                 partyCmd.Parameters.Add(new SqliteParameter("$FamilyName", (object?)p.FamilyName ?? DBNull.Value));
                 partyCmd.Parameters.Add(new SqliteParameter("$OrganisationName", (object?)p.OrganisationName ?? DBNull.Value));
-                partyCmd.Parameters.Add(new SqliteParameter("$Email", (object?)p.Email ?? DBNull.Value));
-                partyCmd.Parameters.Add(new SqliteParameter("$Mobile", (object?)p.Mobile ?? DBNull.Value));
-                partyCmd.Parameters.Add(new SqliteParameter("$Telephone", (object?)p.Telephone ?? DBNull.Value));
+                partyCmd.Parameters.Add(new SqliteParameter("$Email", (object?)contacts[0].Values.FirstOrDefault() ?? DBNull.Value));
+                partyCmd.Parameters.Add(new SqliteParameter("$Mobile", (object?)contacts[1].Values.FirstOrDefault() ?? DBNull.Value));
+                partyCmd.Parameters.Add(new SqliteParameter("$Telephone", (object?)contacts[2].Values.FirstOrDefault() ?? DBNull.Value));
                 partyCmd.Parameters.Add(new SqliteParameter("$AddressLine1", (object?)p.AddressLine1 ?? DBNull.Value));
                 partyCmd.Parameters.Add(new SqliteParameter("$AddressStreet", (object?)p.AddressStreet ?? DBNull.Value));
                 partyCmd.Parameters.Add(new SqliteParameter("$AddressTown", (object?)p.AddressTown ?? DBNull.Value));
@@ -227,6 +245,24 @@ public class FakeSqliteArtifactSource : ISqliteArtifactSource
                 partyCmd.Parameters.Add(new SqliteParameter("$AddressPostcode", (object?)p.AddressPostcode ?? DBNull.Value));
                 partyCmd.Parameters.Add(new SqliteParameter("$AddressCountryCode", (object?)p.AddressCountryCode ?? DBNull.Value));
                 await partyCmd.ExecuteNonQueryAsync(cancellationToken);
+
+                foreach (var (type, values) in contacts)
+                {
+                    for (var i = 0; i < values.Count; i++)
+                    {
+                        await using var contactCmd = connection.CreateCommand();
+                        contactCmd.Transaction = transaction;
+                        contactCmd.CommandText = """
+                            INSERT INTO PartyContact (PartyId, Type, Value, Ordinal)
+                            VALUES ($PartyId, $Type, $Value, $Ordinal);
+                            """;
+                        contactCmd.Parameters.AddWithValue("$PartyId", p.PartyId);
+                        contactCmd.Parameters.AddWithValue("$Type", type);
+                        contactCmd.Parameters.AddWithValue("$Value", values[i]);
+                        contactCmd.Parameters.AddWithValue("$Ordinal", i + 1);
+                        await contactCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+                }
 
                 // Separate organisations allow local fixtures to exercise cross-party phrase boundaries.
                 for (var i = 0; i < (h.AdditionalBusinessNames?.Count ?? 0); i++)
@@ -305,6 +341,17 @@ public class FakeSqliteArtifactSource : ISqliteArtifactSource
         await connection.CloseAsync();
         SqliteConnection.ClearPool(connection);
     }
+
+    /// <summary>
+    /// The seed holds each contact as SAM supplies it, comma separated, and it is split the way the
+    /// bridge splits it: trimmed, emails lower case, a repeated value kept where it first appears.
+    /// </summary>
+    private static List<string> ContactValues(string? value, bool isEmail) =>
+        (value ?? string.Empty)
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(contact => isEmail ? contact.ToLowerInvariant() : contact)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
 
     private sealed record SeedHoldingRecord(
         string HoldingId,

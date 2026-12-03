@@ -149,6 +149,10 @@ public class FakeSqliteArtifactSourceTests : IDisposable
         holding.Location.Address.AddressLine1.Should().Be("Test Farm 06");
         holding.Location.Address.AddressLine2.Should().Be("Layer Road");
         holding.Associations.Should().ContainSingle(a => a.Name == "Green Fields Farming Ltd");
+        var greenFields = holding.Associations.Single(a => a.Name == "Green Fields Farming Ltd");
+        greenFields.Emails.Should().Equal("contact@greenfields.co.uk", "accounts@greenfields.co.uk");
+        greenFields.Email.Should().Be("contact@greenfields.co.uk");
+        greenFields.Telephones.Should().Equal("01206 123456");
         holding.AllowedSpecies.Should().BeEquivalentTo(["CTT", "SHP"]);
         holding.Marks.Should().HaveCount(2);
     }

@@ -53,7 +53,7 @@ public class CphAssociationsRepositoryTests : IDisposable
     public async Task GivenAMatchingParty_WhenFinding_ThenReturnsTheHoldingCph()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", Email)],
+            parties: [("party-1", "source-party-1", [Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding")],
             partyRoles: [("role-1", "party-1", "holding-1", null, "owner")]);
 
@@ -69,10 +69,10 @@ public class CphAssociationsRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task GivenTheEmailIsStoredInADifferentCase_WhenFinding_ThenItStillMatches()
+    public async Task GivenTheSearchTermIsInADifferentCase_WhenFinding_ThenItStillMatches()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", "Jane.Farmer@Example.com")],
+            parties: [("party-1", "source-party-1", [Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding")],
             partyRoles: [("role-1", "party-1", "holding-1", null, "owner")]);
 
@@ -81,11 +81,40 @@ public class CphAssociationsRepositoryTests : IDisposable
         result.Should().HaveCount(1);
     }
 
+    /// <summary>SAM lists several emails for a party, and any one of them identifies it.</summary>
+    [Theory]
+    [InlineData(Email)]
+    [InlineData("farm.office@example.com")]
+    public async Task GivenAPartyListingSeveralEmails_WhenFindingByAnyOfThem_ThenTheHoldingIsReturned(string email)
+    {
+        SetupReadModel(
+            parties: [("party-1", "source-party-1", [Email, "farm.office@example.com"])],
+            holdings: [("holding-1", "57/103/2335", "Test Holding")],
+            partyRoles: [("role-1", "party-1", "holding-1", null, "owner")]);
+
+        var result = await _repository.FindByEmailAsync(email, OwnerRole);
+
+        result.Should().ContainSingle().Which.CphNumber.Should().Be("57/103/2335");
+    }
+
+    [Fact]
+    public async Task GivenAnEmailThatOnlyContainsTheTerm_WhenFinding_ThenItDoesNotMatch()
+    {
+        SetupReadModel(
+            parties: [("party-1", "source-party-1", ["mary.jane.farmer@example.com", "jane.farmer@example.com.au"])],
+            holdings: [("holding-1", "57/103/2335", "Test Holding")],
+            partyRoles: [("role-1", "party-1", "holding-1", null, "owner")]);
+
+        var result = await _repository.FindByEmailAsync(Email, OwnerRole);
+
+        result.Should().BeEmpty("access follows an email the party lists, not one that merely contains it");
+    }
+
     [Fact]
     public async Task GivenAnOutOfScopeRole_WhenFinding_ThenTheHoldingIsExcluded()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", Email)],
+            parties: [("party-1", "source-party-1", [Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding"), ("holding-2", "12/345/6789", "Other Holding")],
             partyRoles:
             [
@@ -103,7 +132,7 @@ public class CphAssociationsRepositoryTests : IDisposable
     public async Task GivenAHolderRole_WhenHolderIsRequested_ThenTheHoldingIsReturned()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", Email)],
+            parties: [("party-1", "source-party-1", [Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding"), ("holding-2", "12/345/6789", "Other Holding")],
             partyRoles:
             [
@@ -122,7 +151,7 @@ public class CphAssociationsRepositoryTests : IDisposable
     public async Task GivenConfiguredRoles_WhenFinding_ThenAllRequestedRolesAreReturnedInOrder()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", Email)],
+            parties: [("party-1", "source-party-1", [Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding"), ("holding-2", "12/345/6789", "Other Holding")],
             partyRoles:
             [
@@ -140,7 +169,7 @@ public class CphAssociationsRepositoryTests : IDisposable
     public async Task GivenTheSameHoldingAndRoleAcrossHerds_WhenFinding_ThenAssociationsAreDeduplicated()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", Email)],
+            parties: [("party-1", "source-party-1", [Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding")],
             partyRoles:
             [
@@ -157,7 +186,7 @@ public class CphAssociationsRepositoryTests : IDisposable
     public async Task GivenTwoPartiesSharingAnEmail_WhenFinding_ThenBothHoldingsAreReturned()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", Email), ("party-2", "source-party-2", Email)],
+            parties: [("party-1", "source-party-1", [Email]), ("party-2", "source-party-2", ["office@example.com", Email])],
             holdings: [("holding-1", "57/103/2335", "Test Holding"), ("holding-2", "12/345/6789", "Other Holding")],
             partyRoles:
             [
@@ -174,7 +203,7 @@ public class CphAssociationsRepositoryTests : IDisposable
     public async Task GivenNoPartyForTheEmail_WhenFinding_ThenReturnsEmptySoTheSnapshotIsCleared()
     {
         SetupReadModel(
-            parties: [("party-1", "source-party-1", "someone.else@example.com")],
+            parties: [("party-1", "source-party-1", ["someone.else@example.com"])],
             holdings: [("holding-1", "57/103/2335", "Test Holding")],
             partyRoles: [("role-1", "party-1", "holding-1", null, "owner")]);
 
@@ -183,8 +212,10 @@ public class CphAssociationsRepositoryTests : IDisposable
         result.Should().BeEmpty();
     }
 
+    /// <summary>Shaped as the bridge writes the read model: emails lower case, one PartyContact row
+    /// each in the order listed, and Party.Email carrying the first.</summary>
     private void SetupReadModel(
-        List<(string Id, string SourcePartyId, string? Email)> parties,
+        List<(string Id, string SourcePartyId, string[] Emails)> parties,
         List<(string Id, string Cph, string? FeatureName)> holdings,
         List<(string Id, string PartyId, string HoldingId, string? HerdId, string Role)> partyRoles)
     {
@@ -201,6 +232,13 @@ public class CphAssociationsRepositoryTests : IDisposable
                 FamilyName TEXT,
                 OrganisationName TEXT,
                 Email TEXT
+            );
+            CREATE TABLE PartyContact (
+                PartyId TEXT NOT NULL,
+                Type TEXT NOT NULL CHECK (Type IN ('email', 'telephone', 'mobile')),
+                Value TEXT NOT NULL,
+                Ordinal INTEGER NOT NULL,
+                PRIMARY KEY (PartyId, Type, Value)
             );
             CREATE TABLE Holding (
                 Id TEXT PRIMARY KEY,
@@ -224,7 +262,17 @@ public class CphAssociationsRepositoryTests : IDisposable
                 "INSERT INTO Party (Id, SourcePartyId, Email) VALUES (@id, @sourceId, @email)",
                 ("@id", party.Id),
                 ("@sourceId", party.SourcePartyId),
-                ("@email", party.Email));
+                ("@email", party.Emails.FirstOrDefault()));
+
+            for (var i = 0; i < party.Emails.Length; i++)
+            {
+                Execute(
+                    connection,
+                    "INSERT INTO PartyContact (PartyId, Type, Value, Ordinal) VALUES (@partyId, 'email', @value, @ordinal)",
+                    ("@partyId", party.Id),
+                    ("@value", party.Emails[i]),
+                    ("@ordinal", i + 1));
+            }
         }
 
         foreach (var holding in holdings)
