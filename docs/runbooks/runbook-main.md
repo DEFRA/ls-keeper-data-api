@@ -289,6 +289,7 @@ Rollbacks are handled be redeploying the previous version through the CDP Portal
   - `GET /api/v2/holdings/{county}/{parish}/{holding}` - Retrieve holding details by CPH
   - `POST /api/v2/user-accounts` - Ensure a user account exists
   - `GET /api/v2/user-accounts/{subject}` - Retrieve a user account by subject
+  - `POST /api/v2/delegations` - Invite a person to be a delegate on a CPH holder's holdings
   - `POST /api/admin/sqlite-cache/refresh` - Force a cache refresh (requires `AdminEndpointsEnabled`)
 - **Legacy endpoints** (`/api/sites`, `/api/parties`, `/api/countries`, `/api/sitetypes`, `/api/species`, `/api/reference/*`): disabled by default; return `404` unless `LegacyEndpointsEnabled` is set to `true`. They only ever serve stale data now that ingest has moved to the data-bridge ETL.
 
