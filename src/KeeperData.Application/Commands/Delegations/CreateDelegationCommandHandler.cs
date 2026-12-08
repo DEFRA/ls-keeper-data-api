@@ -13,7 +13,6 @@ public class CreateDelegationCommandHandler(
 {
     public const int InvitationDays = 7; // LKPR-430
 
-    private const string CphHolderRole = "holder";
     private const string AlreadyLive = "This person already has access to the business, or an invitation waiting.";
 
     public async Task<DelegationDto> Handle(CreateDelegationCommand request, CancellationToken cancellationToken)
@@ -49,12 +48,7 @@ public class CreateDelegationCommandHandler(
     /// </summary>
     private static void EnsureCanDelegate(UserAccountDocument? delegator, string businessId, List<string> cphNumbers)
     {
-        HashSet<string> held = delegator is null || delegator.Deleted
-            ? []
-            : delegator.CphAssociations
-                .Where(a => string.Equals(a.Role, CphHolderRole, StringComparison.OrdinalIgnoreCase) && a.PartyId == businessId)
-                .Select(a => a.CphNumber)
-                .ToHashSet();
+        var held = delegator.CphNumbersHeldFor(businessId);
 
         if (!cphNumbers.TrueForAll(held.Contains))
             throw new ForbiddenException("You can only give access to holdings you are the CPH holder for.");

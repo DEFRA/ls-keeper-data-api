@@ -86,7 +86,10 @@ public class DelegationDocument : IEntity, IContainsIndexes
     [
         new CreateIndexModel<BsonDocument>(
             Builders<BsonDocument>.IndexKeys.Ascending("liveKey"),
-            new CreateIndexOptions { Name = "uidx_liveKey", Unique = true, Sparse = true })
+            new CreateIndexOptions { Name = "uidx_liveKey", Unique = true, Sparse = true }),
+        new CreateIndexModel<BsonDocument>(
+            Builders<BsonDocument>.IndexKeys.Ascending("businessId"),
+            new CreateIndexOptions { Name = "idx_businessId" })
     ];
 }
 

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using KeeperData.Application.Commands.Delegations;
+using KeeperData.Application.Queries.Delegations;
 using KeeperData.Core.DTOs;
 using KeeperData.Core.Exceptions;
 using KeeperData.Tests.Common.Utilities;
@@ -78,6 +79,50 @@ public class DelegationsEndpointTests : IClassFixture<AppTestFixture>
         var response = await PostAsync();
 
         response.StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetDelegations_WithNoCredentials_Returns401()
+    {
+        var response = await _client.GetAsync("/api/v2/delegations?accountId=account-id&businessId=C1000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("?accountId=account-id&businessId=C1000001", "account-id", "C1000001")]
+    [InlineData("", "", "")]
+    public async Task GetDelegations_DispatchesTheQuery(string query, string accountId, string businessId)
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteQuery(new GetDelegationsQuery(accountId, businessId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DelegationDto
+            {
+                Id = "delegation-id",
+                BusinessId = "C1000001",
+                DelegateName = "Tom Brown",
+                DelegateEmail = "tom@example.com",
+                Role = "delegate",
+                Status = "invited"
+            }]);
+
+        var result = await _client.GetFromJsonAsync<List<DelegationDto>>("/api/v2/delegations" + query);
+
+        result.Should().ContainSingle().Which.DelegateName.Should().Be("Tom Brown");
+    }
+
+    [Fact]
+    public async Task GetDelegations_WhenForbidden_Returns403()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteQuery(It.IsAny<GetDelegationsQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ForbiddenException("no"));
+
+        var response = await _client.GetAsync("/api/v2/delegations?accountId=account-id&businessId=C1000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     private Task<HttpResponseMessage> PostAsync() => _client.PostAsJsonAsync("/api/v2/delegations", new

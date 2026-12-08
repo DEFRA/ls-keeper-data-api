@@ -40,6 +40,13 @@ public class DelegationDto
     public required string Status { get; set; }
 
     /// <summary>
+    /// The name of the person who sent the invitation.
+    /// </summary>
+    /// <example>Jane Farmer</example>
+    [JsonPropertyName("invitedBy")]
+    public string? InvitedBy { get; set; }
+
+    /// <summary>
     /// When the invitation lapses if it has not been accepted.
     /// </summary>
     [JsonPropertyName("invitationExpiresDate")]

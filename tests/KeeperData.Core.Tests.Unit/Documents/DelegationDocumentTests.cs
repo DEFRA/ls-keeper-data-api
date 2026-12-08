@@ -8,9 +8,8 @@ public class DelegationDocumentTests
     [Fact]
     public void GetIndexModels_LiveKeyIndex_ShouldBeUniqueAndSparse()
     {
-        var index = DelegationDocument.GetIndexModels().Should().ContainSingle().Subject;
+        var index = DelegationDocument.GetIndexModels().Single(x => x.Options.Name == "uidx_liveKey");
 
-        index.Options.Name.Should().Be("uidx_liveKey");
         index.Options.Unique.Should().BeTrue();
         index.Options.Sparse.Should().BeTrue();
     }

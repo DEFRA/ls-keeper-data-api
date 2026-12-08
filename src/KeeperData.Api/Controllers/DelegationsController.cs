@@ -1,6 +1,7 @@
 using KeeperData.Api.Controllers.RequestDtos.Delegations;
 using KeeperData.Application;
 using KeeperData.Application.Commands.Delegations;
+using KeeperData.Application.Queries.Delegations;
 using KeeperData.Core.DTOs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,39 @@ namespace KeeperData.Api.Controllers;
 [Tags("delegations")]
 public class DelegationsController(IRequestExecutor executor) : ControllerBase
 {
+    /// <summary>
+    /// List the people who have, or have been invited to have, delegated access to a business.
+    /// </summary>
+    /// <remarks>
+    /// The account must be the CPH holder of at least one of the business's holdings, as of their last logon.
+    /// Gives the latest delegation for each person, in name order. An invitation which was not accepted in
+    /// time has the status expired.
+    /// </remarks>
+    /// <param name="accountId">The user account asking.</param>
+    /// <param name="businessId">The SAM customer number of the party which holds the CPHs.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <response code="200">The delegations, which may be none.</response>
+    /// <response code="401">Access token is not set or invalid.</response>
+    /// <response code="403">The account is not a CPH holder for the business.</response>
+    /// <response code="422">The query failed validation.</response>
+    /// <response code="500">The server encountered an unexpected error</response>
+    [HttpGet]
+    [ProducesResponseType(typeof(List<DelegationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetDelegations(
+        [FromQuery] string? accountId,
+        [FromQuery] string? businessId,
+        CancellationToken cancellationToken)
+    {
+        var result = await executor.ExecuteQuery(
+            new GetDelegationsQuery(accountId ?? string.Empty, businessId ?? string.Empty), cancellationToken);
+
+        return Ok(result);
+    }
+
     /// <summary>
     /// Invite a person to be a delegate.
     /// </summary>
