@@ -3,7 +3,14 @@ using KeeperData.Application.Commands.Delegations;
 using KeeperData.Core.Documents;
 using KeeperData.Core.Exceptions;
 using KeeperData.Core.Repositories;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
 using Moq;
+using System.Net;
+using System.Reflection;
 
 namespace KeeperData.Application.Tests.Unit.Commands.Delegations;
 
@@ -135,6 +142,26 @@ public class CreateDelegationCommandTests
     }
 
     [Fact]
+    public async Task GivenAnotherInvitationIsSavedFirst_WhenInviting_ThenItConflicts()
+    {
+        SetupAddFailure(ServerErrorCategory.DuplicateKey);
+
+        var act = () => _sut.Handle(Command(), _token);
+
+        await act.Should().ThrowAsync<ConflictException>();
+    }
+
+    [Fact]
+    public async Task GivenAnyOtherWriteFailure_WhenInviting_ThenItIsNotReportedAsAConflict()
+    {
+        SetupAddFailure(ServerErrorCategory.Uncategorized);
+
+        var act = () => _sut.Handle(Command(), _token);
+
+        await act.Should().ThrowAsync<MongoWriteException>();
+    }
+
+    [Fact]
     public void GivenAValidCommand_ThenItPassesValidation() =>
         new CreateDelegationCommandValidator().Validate(Command()).IsValid.Should().BeTrue();
 
@@ -157,6 +184,22 @@ public class CreateDelegationCommandTests
 
     private static CphAssociationDocument Association(string cph, string role, string partyId) =>
         new() { IdentifierId = cph, CphNumber = cph, Role = role, PartyId = partyId };
+
+    private void SetupAddFailure(ServerErrorCategory category)
+    {
+        // The driver has no public way to make a WriteError.
+        var error = (WriteError)Activator.CreateInstance(
+            typeof(WriteError),
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            [category, 1, "write failed", new BsonDocument()],
+            null)!;
+        var connection = new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017)));
+
+        _delegations
+            .Setup(x => x.AddAsync(It.IsAny<DelegationDocument>(), _token))
+            .ThrowsAsync(new MongoWriteException(connection, error, null, null));
+    }
 
     private DelegationDocument SetupExisting(string status, int expiresInDays)
     {
