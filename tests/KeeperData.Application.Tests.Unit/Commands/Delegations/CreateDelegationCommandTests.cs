@@ -48,6 +48,8 @@ public class CreateDelegationCommandTests
             .Callback<DelegationDocument, CancellationToken>((d, _) => _added = d)
             .Returns(Task.CompletedTask);
 
+        _delegations.Setup(x => x.TryExpireAsync(It.IsAny<DelegationDocument>(), It.IsAny<DateTime>(), _token)).ReturnsAsync(true);
+
         _sut = new CreateDelegationCommandHandler(_delegations.Object, _userAccounts.Object);
     }
 
@@ -137,7 +139,7 @@ public class CreateDelegationCommandTests
         existing.Status.Should().Be("expired");
         existing.LiveKey.Should().BeNull();
         existing.AuditTrail.Should().ContainSingle(e => e.Action == "invitation-expired" && e.Outcome == "expired");
-        _delegations.Verify(x => x.UpdateAsync(existing, _token), Times.Once);
+        _delegations.Verify(x => x.TryExpireAsync(existing, It.IsAny<DateTime>(), _token), Times.Once);
         _added.Should().NotBeNull();
     }
 

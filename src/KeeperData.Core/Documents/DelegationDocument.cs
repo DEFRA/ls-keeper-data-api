@@ -42,6 +42,10 @@ public class DelegationDocument : IEntity, IContainsIndexes
     [JsonPropertyName("delegateEmail")]
     public required string DelegateEmail { get; set; }
 
+    [BsonElement("delegateAccountId")]
+    [BsonIgnoreIfNull]
+    public string? DelegateAccountId { get; set; }
+
     [BsonElement("role")]
     [JsonPropertyName("role")]
     public required string Role { get; set; }
@@ -129,6 +133,10 @@ public class DelegationAuditEntry : INestedEntity
     [JsonPropertyName("businessId")]
     public required string BusinessId { get; set; }
 
+    [BsonElement("delegateAccountId")]
+    [BsonIgnoreIfNull]
+    public string? DelegateAccountId { get; set; }
+
     [BsonElement("role")]
     [JsonPropertyName("role")]
     public required string Role { get; set; }
@@ -147,6 +155,7 @@ public class DelegationAuditEntry : INestedEntity
 
 public static class DelegationStatuses
 {
+    public const string Active = "active";
     public const string Invited = "invited";
     public const string Expired = "expired";
 }
@@ -158,6 +167,7 @@ public static class DelegationRoles
 
 public static class DelegationAuditActions
 {
+    public const string InvitationAccepted = "invitation-accepted";
     public const string InvitationCreated = "invitation-created";
     public const string InvitationExpired = "invitation-expired";
 }

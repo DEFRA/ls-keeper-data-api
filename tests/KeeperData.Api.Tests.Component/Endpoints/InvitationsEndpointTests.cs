@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using FluentAssertions;
 using KeeperData.Api.Setup;
 using KeeperData.Application;
+using KeeperData.Application.Commands.Delegations;
 using KeeperData.Application.Queries.Delegations;
 using KeeperData.Core.DTOs;
 using KeeperData.Core.Exceptions;
@@ -119,6 +120,28 @@ public class InvitationsEndpointTests : IDisposable
         _executor.Setup(x => x.ExecuteQuery(It.IsAny<GetInvitationQuery>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NotFoundException("Invitation is not available."));
         (await Send(Token())).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(null, true, 200)]
+    [InlineData("missing", true, 401)]
+    [InlineData("signature", true, 401)]
+    [InlineData("audience", true, 401)]
+    [InlineData("issuer", true, 401)]
+    [InlineData("expired", true, 401)]
+    [InlineData("subject", true, 401)]
+    [InlineData("email", true, 401)]
+    [InlineData(null, false, 401)]
+    public async Task AcceptanceRequiresVerifiedIdentityAndServiceCredentials(string? invalid, bool service, int status)
+    {
+        _executor.Setup(x => x.ExecuteCommand(It.IsAny<AcceptInvitationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto { Id = Id, BusinessId = "C1", DelegateName = "Priya", DelegateEmail = "priya@example.com", Role = "delegate", Status = "active" });
+        _client.DefaultRequestHeaders.Clear();
+        if (service) _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        if (invalid != "missing") _client.DefaultRequestHeaders.Add(InvitationAuthentication.TokenHeader, Token(invalid));
+        using var response = await _client.PostAsync($"/api/v2/delegations/{Id}/accept?email=attacker@example.com&subject=attacker", null);
+        ((int)response.StatusCode).Should().Be(status);
+        _executor.Verify(x => x.ExecuteCommand(new AcceptInvitationCommand(Id, "recipient-subject", "priya@example.com"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
     }
 
     private string Token(string? invalid = null)

@@ -1,5 +1,6 @@
 using KeeperData.Api.Setup;
 using KeeperData.Application;
+using KeeperData.Application.Commands.Delegations;
 using KeeperData.Application.Queries.Delegations;
 using KeeperData.Core.DTOs;
 using Microsoft.AspNetCore.Authentication;
@@ -8,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace KeeperData.Api.Controllers;
 
-/// <summary>Read-only recipient invitation access (LKPR-423).</summary>
+/// <summary>Recipient invitation access using verified Defra ID identity.</summary>
 [Authorize(Policy = "BasicOrBearer")]
 [ApiController]
 [Route("api/v2/delegations")]
@@ -32,18 +33,42 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> GetInvitation(string invitationId, CancellationToken cancellationToken)
     {
-        if (await schemes.GetSchemeAsync(InvitationAuthentication.Scheme) is null)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-
-        var identity = await HttpContext.AuthenticateAsync(InvitationAuthentication.Scheme);
-        var subject = identity.Principal?.FindFirst("sub")?.Value;
-        var email = identity.Principal?.FindFirst("email")?.Value
-            ?? identity.Principal?.FindFirst("emails")?.Value;
-        if (!identity.Succeeded || string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(email))
-            return Unauthorized();
+        var identity = await RecipientIdentity();
+        if (identity.Error is not null) return identity.Error;
 
         var result = await executor.ExecuteQuery(
-            new GetInvitationQuery(invitationId, email), cancellationToken);
+            new GetInvitationQuery(invitationId, identity.Email!), cancellationToken);
         return Ok(result);
     }
+    [HttpPost("{invitationId}/accept")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(DelegationDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> AcceptInvitation(string invitationId, CancellationToken cancellationToken)
+    {
+        var identity = await RecipientIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteCommand(new AcceptInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
+    }
+
+    [HttpGet("mine")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(List<DelegationDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> MyDelegations(CancellationToken cancellationToken)
+    {
+        var identity = await RecipientIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteQuery(new GetMyDelegationsQuery(identity.Subject!), cancellationToken));
+    }
+
+    private async Task<(string? Subject, string? Email, IActionResult? Error)> RecipientIdentity()
+    {
+        if (await schemes.GetSchemeAsync(InvitationAuthentication.Scheme) is null)
+            return (null, null, StatusCode(StatusCodes.Status503ServiceUnavailable));
+        var identity = await HttpContext.AuthenticateAsync(InvitationAuthentication.Scheme);
+        var subject = identity.Principal?.FindFirst("sub")?.Value;
+        var email = identity.Principal?.FindFirst("email")?.Value ?? identity.Principal?.FindFirst("emails")?.Value;
+        return !identity.Succeeded || string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(email)
+            ? (null, null, Unauthorized()) : (subject, email, null);
+    }
+
 }
