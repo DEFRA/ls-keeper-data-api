@@ -50,6 +50,16 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
         return Ok(await executor.ExecuteCommand(new AcceptInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
     }
 
+    [HttpPost("{invitationId}/decline")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(DelegationDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> DeclineInvitation(string invitationId, CancellationToken cancellationToken)
+    {
+        var identity = await RecipientIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteCommand(new DeclineInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
+    }
+
     [HttpGet("mine")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(List<DelegationDto>), StatusCodes.Status200OK)]

@@ -153,6 +153,7 @@ public class DelegationAuditEntry : INestedEntity
 public static class DelegationStatuses
 {
     public const string Active = "active";
+    public const string Declined = "declined";
     public const string Invited = "invited";
     public const string Expired = "expired";
 }
@@ -165,6 +166,7 @@ public static class DelegationRoles
 public static class DelegationAuditActions
 {
     public const string InvitationAccepted = "invitation-accepted";
+    public const string InvitationDeclined = "invitation-declined";
     public const string InvitationCreated = "invitation-created";
     public const string InvitationExpired = "invitation-expired";
 }

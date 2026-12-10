@@ -144,6 +144,28 @@ public class InvitationsEndpointTests : IDisposable
         _executor.Verify(x => x.ExecuteCommand(new AcceptInvitationCommand(Id, "recipient-subject", "priya@example.com"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
     }
 
+    [Theory]
+    [InlineData(null, true, 200)]
+    [InlineData("missing", true, 401)]
+    [InlineData("signature", true, 401)]
+    [InlineData("audience", true, 401)]
+    [InlineData("issuer", true, 401)]
+    [InlineData("expired", true, 401)]
+    [InlineData("subject", true, 401)]
+    [InlineData("email", true, 401)]
+    [InlineData(null, false, 401)]
+    public async Task DeclineRequiresVerifiedIdentityAndServiceCredentials(string? invalid, bool service, int status)
+    {
+        _executor.Setup(x => x.ExecuteCommand(It.IsAny<DeclineInvitationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto { Id = Id, BusinessId = "C1", DelegateName = "Priya", DelegateEmail = "priya@example.com", Role = "delegate", Status = "declined" });
+        _client.DefaultRequestHeaders.Clear();
+        if (service) _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        if (invalid != "missing") _client.DefaultRequestHeaders.Add(InvitationAuthentication.TokenHeader, Token(invalid));
+        using var response = await _client.PostAsync($"/api/v2/delegations/{Id}/decline?email=attacker@example.com&subject=attacker", null);
+        ((int)response.StatusCode).Should().Be(status);
+        _executor.Verify(x => x.ExecuteCommand(new DeclineInvitationCommand(Id, "recipient-subject", "priya@example.com"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
+    }
+
     private string Token(string? invalid = null)
     {
         var key = invalid == "signature" ? new RsaSecurityKey(RSA.Create(2048)) : new RsaSecurityKey(_rsa);
