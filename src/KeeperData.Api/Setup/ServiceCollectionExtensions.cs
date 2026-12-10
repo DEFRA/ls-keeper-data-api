@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
         EnsureFakeClientsAreDevelopmentOnly(configuration, environment);
 
         services.ConfigureAuthentication(configuration);
+        services.AddInvitationAuthentication(configuration, environment);
 
         services.ConfigureControllers();
 
