@@ -43,6 +43,7 @@ public class DelegationDocument : IEntity, IContainsIndexes
     public required string DelegateEmail { get; set; }
 
     [BsonElement("delegateAccountId")]
+    [JsonPropertyName("delegateAccountId")]
     [BsonIgnoreIfNull]
     public string? DelegateAccountId { get; set; }
 
@@ -132,10 +133,6 @@ public class DelegationAuditEntry : INestedEntity
     [BsonElement("businessId")]
     [JsonPropertyName("businessId")]
     public required string BusinessId { get; set; }
-
-    [BsonElement("delegateAccountId")]
-    [BsonIgnoreIfNull]
-    public string? DelegateAccountId { get; set; }
 
     [BsonElement("role")]
     [JsonPropertyName("role")]
