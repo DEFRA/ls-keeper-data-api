@@ -108,7 +108,12 @@ public class UserAccountDocument : IEntity, IDeletableEntity, IContainsIndexes
                 {
                     Name = "idx_email",
                     Collation = IndexDefaults.CollationCaseInsensitive
-                })
+                }),
+
+            // For listing the CPH holders of a business.
+            new CreateIndexModel<BsonDocument>(
+                Builders<BsonDocument>.IndexKeys.Ascending("cphAssociations.partyId"),
+                new CreateIndexOptions { Name = "idx_cphAssociations_partyId" })
         ],
         AutoIndexedAttribute.GetIndexModels<UserAccountDocument>());
     }

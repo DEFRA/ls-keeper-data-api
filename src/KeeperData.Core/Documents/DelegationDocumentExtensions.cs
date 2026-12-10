@@ -18,6 +18,50 @@ public static class DelegationDocumentExtensions
                 .ToHashSet();
 
     /// <summary>
+    /// Each person's latest delegation. A new invitation replaces an expired one, so only the latest counts.
+    /// </summary>
+    public static List<DelegationDto> LatestPerPerson(this IEnumerable<DelegationDocument> docs, DateTime now) =>
+        docs
+            .GroupBy(x => x.DelegateEmail)
+            .Select(x => x.MaxBy(d => d.CreatedDate)!.ToDto(now))
+            .ToList();
+
+    /// <summary>
+    /// A CPH holder, with the holdings they hold for the business.
+    /// </summary>
+    public static PersonWithAccessDto ToPersonWithAccess(this UserAccountDocument account, IEnumerable<string> cphNumbers) => new()
+    {
+        Name = NameOf(account),
+        Email = account.Email,
+        Role = PersonWithAccessRoles.CphHolder,
+        CphNumbers = cphNumbers.Order(StringComparer.Ordinal).ToList(),
+        Status = DelegationStatuses.Active,
+        LastSignInDate = account.AssociationsRefreshedDate
+    };
+
+    public static PersonWithAccessDto ToPersonWithAccess(this DelegationDto delegation) => new()
+    {
+        Name = delegation.DelegateName,
+        Email = delegation.DelegateEmail,
+        Role = delegation.Role,
+        CphNumbers = delegation.CphNumbers,
+        Status = delegation.Status,
+        DelegationId = delegation.Id,
+        InvitedBy = delegation.InvitedBy,
+        InvitationSentDate = delegation.CreatedDate,
+        InvitationExpiresDate = delegation.InvitationExpiresDate
+    };
+
+    private static string NameOf(UserAccountDocument account)
+    {
+        if (!string.IsNullOrWhiteSpace(account.DisplayName))
+            return account.DisplayName;
+
+        var name = string.Join(' ', new[] { account.FirstName, account.LastName }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        return name.Length > 0 ? name : account.Email;
+    }
+
+    /// <summary>
     /// As ToDto, but an invitation which has lapsed and not been marked yet shows as expired.
     /// </summary>
     public static DelegationDto ToDto(this DelegationDocument doc, DateTime now)

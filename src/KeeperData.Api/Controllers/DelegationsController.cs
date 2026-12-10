@@ -53,6 +53,40 @@ public class DelegationsController(IRequestExecutor executor) : ControllerBase
     }
 
     /// <summary>
+    /// List everyone who can act for a business, or has been invited to: its CPH holders and its delegates.
+    /// </summary>
+    /// <remarks>
+    /// The account must be the CPH holder of at least one of the business's holdings, as of their last logon.
+    /// CPH holders are listed only once they have signed in, which creates their account. Each delegate is
+    /// listed once, by their latest delegation, unless it has ended. People are in role order (CPH holders
+    /// first), then name order. lastSignInDate is given for CPH holders and active delegates who have signed in.
+    /// </remarks>
+    /// <param name="accountId">The user account asking.</param>
+    /// <param name="businessId">The SAM customer number of the party which holds the CPHs.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <response code="200">The people, which include the account asking.</response>
+    /// <response code="401">Access token is not set or invalid.</response>
+    /// <response code="403">The account is not a CPH holder for the business.</response>
+    /// <response code="422">The query failed validation.</response>
+    /// <response code="500">The server encountered an unexpected error</response>
+    [HttpGet("people")]
+    [ProducesResponseType(typeof(List<PersonWithAccessDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> GetPeopleWithAccess(
+        [FromQuery] string? accountId,
+        [FromQuery] string? businessId,
+        CancellationToken cancellationToken)
+    {
+        var result = await executor.ExecuteQuery(
+            new GetPeopleWithAccessQuery(accountId ?? string.Empty, businessId ?? string.Empty), cancellationToken);
+
+        return Ok(result);
+    }
+
+    /// <summary>
     /// Invite a person to be a delegate.
     /// </summary>
     /// <remarks>

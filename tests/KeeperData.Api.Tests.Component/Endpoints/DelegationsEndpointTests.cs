@@ -125,6 +125,48 @@ public class DelegationsEndpointTests : IClassFixture<AppTestFixture>
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task GetPeopleWithAccess_WithNoCredentials_Returns401()
+    {
+        var response = await _client.GetAsync("/api/v2/delegations/people?accountId=account-id&businessId=C1000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("?accountId=account-id&businessId=C1000001", "account-id", "C1000001")]
+    [InlineData("", "", "")]
+    public async Task GetPeopleWithAccess_DispatchesTheQuery(string query, string accountId, string businessId)
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteQuery(new GetPeopleWithAccessQuery(accountId, businessId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PersonWithAccessDto
+            {
+                Name = "Jane Farmer",
+                Email = "jane@example.com",
+                Role = "cph-holder",
+                Status = "active"
+            }]);
+
+        var result = await _client.GetFromJsonAsync<List<PersonWithAccessDto>>("/api/v2/delegations/people" + query);
+
+        result.Should().ContainSingle().Which.Role.Should().Be("cph-holder");
+    }
+
+    [Fact]
+    public async Task GetPeopleWithAccess_WhenForbidden_Returns403()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteQuery(It.IsAny<GetPeopleWithAccessQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ForbiddenException("no"));
+
+        var response = await _client.GetAsync("/api/v2/delegations/people?accountId=account-id&businessId=C1000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private Task<HttpResponseMessage> PostAsync() => _client.PostAsJsonAsync("/api/v2/delegations", new
     {
         delegatorAccountId = "account-id",
