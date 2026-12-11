@@ -1,0 +1,136 @@
+using FluentAssertions;
+using KeeperData.Application.Commands.Delegations;
+using KeeperData.Application.Queries.Delegations;
+using KeeperData.Core.DTOs;
+using KeeperData.Core.Exceptions;
+using KeeperData.Tests.Common.Utilities;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using System.Net;
+using System.Net.Http.Json;
+
+namespace KeeperData.Api.Tests.Component.Endpoints;
+
+public class DelegationsEndpointTests : IClassFixture<AppTestFixture>
+{
+    private readonly Mock<KeeperData.Application.IRequestExecutor> _executor = new();
+    private readonly HttpClient _client;
+
+    public DelegationsEndpointTests(AppTestFixture fixture)
+    {
+        _client = fixture.AppWebApplicationFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton(_executor.Object))).CreateClient();
+    }
+
+    [Fact]
+    public async Task CreateDelegation_WithNoCredentials_Returns401()
+    {
+        var response = await PostAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task CreateDelegation_DispatchesTheTrimmedRequestAndReturns201()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(
+                It.Is<CreateDelegationCommand>(c =>
+                    c.DelegatorAccountId == "account-id" &&
+                    c.BusinessId == "C1000001" &&
+                    c.DelegateName == "Tom Brown" &&
+                    c.DelegateEmail == "tom@example.com" &&
+                    c.CphNumbers.Single() == "12/345/0001"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto
+            {
+                Id = "delegation-id",
+                BusinessId = "C1000001",
+                DelegateName = "Tom Brown",
+                DelegateEmail = "tom@example.com",
+                Role = "delegate",
+                Status = "invited"
+            });
+
+        var response = await PostAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await response.Content.ReadFromJsonAsync<DelegationDto>())!.Status.Should().Be("invited");
+    }
+
+    [Theory]
+    [InlineData("forbidden", HttpStatusCode.Forbidden)]
+    [InlineData("conflict", HttpStatusCode.Conflict)]
+    [InlineData("domain", HttpStatusCode.BadRequest)]
+    public async Task CreateDelegation_WhenRefused_ReturnsTheMatchingStatus(string kind, HttpStatusCode expected)
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(It.IsAny<CreateDelegationCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(kind switch
+            {
+                "forbidden" => new ForbiddenException("no"),
+                "conflict" => new ConflictException("no"),
+                _ => new DomainException("no")
+            });
+
+        var response = await PostAsync();
+
+        response.StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetDelegations_WithNoCredentials_Returns401()
+    {
+        var response = await _client.GetAsync("/api/v2/delegations?accountId=account-id&businessId=C1000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("?accountId=account-id&businessId=C1000001", "account-id", "C1000001")]
+    [InlineData("", "", "")]
+    public async Task GetDelegations_DispatchesTheQuery(string query, string accountId, string businessId)
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteQuery(new GetDelegationsQuery(accountId, businessId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DelegationDto
+            {
+                Id = "delegation-id",
+                BusinessId = "C1000001",
+                DelegateName = "Tom Brown",
+                DelegateEmail = "tom@example.com",
+                Role = "delegate",
+                Status = "invited"
+            }]);
+
+        var result = await _client.GetFromJsonAsync<List<DelegationDto>>("/api/v2/delegations" + query);
+
+        result.Should().ContainSingle().Which.DelegateName.Should().Be("Tom Brown");
+    }
+
+    [Fact]
+    public async Task GetDelegations_WhenForbidden_Returns403()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteQuery(It.IsAny<GetDelegationsQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ForbiddenException("no"));
+
+        var response = await _client.GetAsync("/api/v2/delegations?accountId=account-id&businessId=C1000001");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private Task<HttpResponseMessage> PostAsync() => _client.PostAsJsonAsync("/api/v2/delegations", new
+    {
+        delegatorAccountId = "account-id",
+        businessId = "C1000001",
+        delegateName = " Tom Brown ",
+        delegateEmail = " tom@example.com ",
+        cphNumbers = new[] { "12/345/0001" }
+    });
+}

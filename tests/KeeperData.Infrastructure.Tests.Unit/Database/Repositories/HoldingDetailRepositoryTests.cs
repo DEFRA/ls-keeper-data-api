@@ -80,7 +80,7 @@ public class HoldingDetailRepositoryTests : IDisposable
             );
             """);
 
-        // 2. Insert Party
+        // 2. Insert Party, with its telephone also listed as the bridge writes it
         Execute(connection, """
             INSERT INTO Party (
                 Id, SourcePartyId, PersonTitle, GivenName, Initials, FamilyName, OrganisationName, Email, Mobile, Telephone,
@@ -89,6 +89,8 @@ public class HoldingDetailRepositoryTests : IDisposable
                 'party-1', 'C000000', 'MISS', NULL, 'J', 'Example', NULL, NULL, NULL, '01234 567890',
                 'Example Farm', 'The Street', 'WORCESTER', 'Some Location', 'England', 'TT5 2UU', 'GB'
             );
+            INSERT INTO PartyContact (PartyId, Type, Value, Ordinal)
+            VALUES ('party-1', 'telephone', '01234 567890', 1);
             """);
 
         // 3. Insert Herds
@@ -151,6 +153,9 @@ public class HoldingDetailRepositoryTests : IDisposable
         assoc.Email.Should().BeNull();
         assoc.Mobile.Should().BeNull();
         assoc.Telephone.Should().Be("01234 567890");
+        assoc.Emails.Should().BeEmpty();
+        assoc.Mobiles.Should().BeEmpty();
+        assoc.Telephones.Should().Equal("01234 567890");
 
         assoc.Address.AddressLine1.Should().Be("Example Farm");
         assoc.Address.AddressLine2.Should().Be("The Street");
@@ -377,6 +382,43 @@ public class HoldingDetailRepositoryTests : IDisposable
         assoc.PartyType.Should().Be("organisation");
         assoc.Name.Should().Be("Farming Co Ltd");
         assoc.Roles.Should().ContainSingle(r => r.Code == "owner");
+    }
+
+    /// <summary>SAM lists several emails, mobiles and telephones per party. Each list keeps SAM's
+    /// order, and the single value is the first of it.</summary>
+    [Fact]
+    public async Task GivenPartyWithSeveralContactsOfEachType_WhenGettingHoldingDetail_ThenListsThemInOrderWithTheFirstAsTheSingleValue()
+    {
+        using var connection = new SqliteConnection($"Data Source={_dbPath}");
+        connection.Open();
+
+        Execute(connection, """
+            INSERT INTO Holding (Id, Cph) VALUES ('contacts-holding', '44/555/6666');
+            INSERT INTO Party (Id, SourcePartyId, GivenName, FamilyName, Email, Mobile, Telephone)
+            VALUES ('party-contacts', 'C777777', 'Jane', 'Doe', 'jane@farm.test', '07700 900001', '01234 000001');
+            INSERT INTO PartyRole (Id, PartyId, HoldingId, Role)
+            VALUES ('role-contacts-1', 'party-contacts', 'contacts-holding', 'holder'),
+                   ('role-contacts-2', 'party-contacts', 'contacts-holding', 'keeper');
+            INSERT INTO PartyContact (PartyId, Type, Value, Ordinal)
+            VALUES ('party-contacts', 'email', 'office@farm.test', 2),
+                   ('party-contacts', 'email', 'jane@farm.test', 1),
+                   ('party-contacts', 'email', 'accounts@farm.test', 3),
+                   ('party-contacts', 'mobile', '07700 900001', 1),
+                   ('party-contacts', 'telephone', '01234 000002', 2),
+                   ('party-contacts', 'telephone', '01234 000001', 1);
+            """);
+
+        var result = await _repository.GetHoldingDetailByCphAsync("44/555/6666");
+
+        var assoc = result!.Associations.Should().ContainSingle(
+            "contacts are read apart from the role rows, so they cannot multiply the party").Subject;
+        assoc.Emails.Should().Equal("jane@farm.test", "office@farm.test", "accounts@farm.test");
+        assoc.Mobiles.Should().Equal("07700 900001");
+        assoc.Telephones.Should().Equal("01234 000001", "01234 000002");
+        assoc.Email.Should().Be("jane@farm.test");
+        assoc.Mobile.Should().Be("07700 900001");
+        assoc.Telephone.Should().Be("01234 000001");
+        assoc.Roles.Select(r => r.Code).Should().BeEquivalentTo(["holder", "keeper"]);
     }
 
     [Fact]
@@ -1214,6 +1256,10 @@ public class HoldingDetailRepositoryTests : IDisposable
             INSERT INTO Party (Id, SourcePartyId, OrganisationName, PersonTitle, GivenName, Initials, FamilyName, Email, Mobile, Telephone)
             VALUES ('p-1', '12345678', 'Green Fields Farming Ltd', null, null, null, null, 'alice@example.com', '+44 (0)7700 900123', '01234 567890'),
                    ('p-2', 'C161215', null, 'MRS', 'Sheila', 'X', 'Keeper-Six', null, null, null);
+            INSERT INTO PartyContact (PartyId, Type, Value, Ordinal)
+            VALUES ('p-1', 'email', 'alice@example.com', 1),
+                   ('p-1', 'mobile', '+44 (0)7700 900123', 1),
+                   ('p-1', 'telephone', '01234 567890', 1);
             INSERT INTO PartyRole (Id, PartyId, HoldingId, Role)
             VALUES ('r-1', 'p-1', 'h-1', 'holder'),
                    ('r-2', 'p-1', 'h-1', 'keeper'),
@@ -1420,6 +1466,42 @@ public class HoldingDetailRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GivenAPartyOnSeveralHoldingsOfOnePage_WhenGettingPagedHoldings_ThenEveryAssociationCarriesItsContacts()
+    {
+        using var connection = new SqliteConnection($"Data Source={_dbPath}");
+        connection.Open();
+
+        Execute(connection, """
+            INSERT INTO Holding (Id, Cph)
+            VALUES ('h-shared-1', '21/001/0001'),
+                   ('h-shared-2', '21/001/0002');
+            INSERT INTO Party (Id, SourcePartyId, GivenName, FamilyName)
+            VALUES ('p-shared', 'C000010', 'Sam', 'Shared'),
+                   ('p-none', 'C000011', 'Nora', 'None');
+            INSERT INTO PartyRole (Id, PartyId, HoldingId, Role)
+            VALUES ('pr-shared-1', 'p-shared', 'h-shared-1', 'holder'),
+                   ('pr-shared-2', 'p-shared', 'h-shared-2', 'holder'),
+                   ('pr-none', 'p-none', 'h-shared-2', 'keeper');
+            INSERT INTO PartyContact (PartyId, Type, Value, Ordinal)
+            VALUES ('p-shared', 'email', 'sam@shared.test', 1),
+                   ('p-shared', 'email', 'office@shared.test', 2);
+            """);
+
+        var result = await _repository.GetPagedHoldingsAsync(1, 10, "asc", "cph");
+
+        var shared = result.Items.SelectMany(h => h.Associations).Where(a => a.CustomerNumber == "C000010").ToList();
+        shared.Should().HaveCount(2);
+        shared.Should().OnlyContain(a => a.Emails.SequenceEqual(new[] { "sam@shared.test", "office@shared.test" }));
+        shared.Should().OnlyContain(a => a.Email == "sam@shared.test");
+
+        var none = result.Items.SelectMany(h => h.Associations).Should().ContainSingle(a => a.CustomerNumber == "C000011").Subject;
+        none.Emails.Should().BeEmpty();
+        none.Mobiles.Should().BeEmpty();
+        none.Telephones.Should().BeEmpty();
+        none.Email.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GivenPageOutOfBounds_WhenGettingPagedHoldings_ThenReturnsEmptyWithTotalCount()
     {
         using var connection = new SqliteConnection($"Data Source={_dbPath}");
@@ -1545,6 +1627,14 @@ public class HoldingDetailRepositoryTests : IDisposable
                 Id TEXT PRIMARY KEY,
                 HoldingId TEXT NOT NULL,
                 AnimalSpeciesCode TEXT NOT NULL
+            );
+
+            CREATE TABLE PartyContact (
+                PartyId TEXT NOT NULL,
+                Type TEXT NOT NULL,
+                Value TEXT NOT NULL,
+                Ordinal INTEGER NOT NULL,
+                PRIMARY KEY (PartyId, Type, Value)
             );
             """);
     }

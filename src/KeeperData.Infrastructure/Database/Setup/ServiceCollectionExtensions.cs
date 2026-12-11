@@ -53,6 +53,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISitesRepository, SitesRepository>();
         services.AddScoped<IPartiesRepository, PartiesRepository>();
         services.AddScoped<IUserAccountsRepository, UserAccountsRepository>();
+        services.AddScoped<IDelegationsRepository, DelegationsRepository>();
 
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 
