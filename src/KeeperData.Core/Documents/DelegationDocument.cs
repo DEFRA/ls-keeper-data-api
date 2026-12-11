@@ -147,6 +147,7 @@ public class DelegationAuditEntry : INestedEntity
 
 public static class DelegationStatuses
 {
+    public const string Active = "active";
     public const string Invited = "invited";
     public const string Expired = "expired";
 }
