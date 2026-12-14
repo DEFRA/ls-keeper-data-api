@@ -42,7 +42,7 @@ public class DeclineInvitationTests
         _delegations.Setup(x => x.TryRespondAsync(_invitation, "recipient", "declined", It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
     private Task<KeeperData.Core.DTOs.DelegationDto> Decline(string email = "ivy@example.com") =>
-        new DeclineInvitationCommandHandler(_delegations.Object, _accounts.Object).Handle(new(Id, "subject", email), default);
+        new DeclineInvitationCommandHandler(new InvitationResponseService(_delegations.Object, _accounts.Object)).Handle(new(Id, "subject", email), default);
 
     [Fact]
     public async Task DeclineBindsRecipientAndRecordsOfferedRoleHoldingsAndOutcomeAtomically()

@@ -71,6 +71,27 @@ public class DelegationsRepositoryTests
         updateDoc["$push"]["auditTrail"]["action"].AsString.Should().Be("invitation-accepted");
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task ExpiryCannotReplaceAnActiveOrAlreadyChangedInvitation(long modified, bool expected)
+    {
+        FilterDefinition<DelegationDocument>? captured = null;
+        _database.MockCollection<DelegationDocument>()
+            .Setup(x => x.ReplaceOneAsync(It.IsAny<FilterDefinition<DelegationDocument>>(), It.IsAny<DelegationDocument>(), It.IsAny<ReplaceOptions>(), It.IsAny<CancellationToken>()))
+            .Callback<FilterDefinition<DelegationDocument>, DelegationDocument, ReplaceOptions, CancellationToken>((filter, _, _, _) => captured = filter)
+            .ReturnsAsync(new ReplaceOneResult.Acknowledged(1, modified, null));
+        var invitation = Delegation("live");
+        var now = DateTime.UtcNow;
+        invitation.InvitationExpiresDate = now;
+        (await _sut.TryExpireAsync(invitation, now)).Should().Be(expected);
+        var match = ((ExpressionFilterDefinition<DelegationDocument>)captured!).Expression.Compile();
+        match(invitation).Should().BeTrue();
+        invitation.Status = "active"; match(invitation).Should().BeFalse();
+        invitation.Status = "declined"; match(invitation).Should().BeFalse();
+        invitation.Status = "invited"; invitation.InvitationExpiresDate = now.AddSeconds(1); match(invitation).Should().BeFalse();
+    }
+
     private void SetupFind(params DelegationDocument[] found) =>
         _database.MockCollection<DelegationDocument>()
             .Setup(x => x.FindAsync(
