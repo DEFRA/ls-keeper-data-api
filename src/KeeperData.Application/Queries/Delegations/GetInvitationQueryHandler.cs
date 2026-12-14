@@ -7,7 +7,7 @@ namespace KeeperData.Application.Queries.Delegations;
 
 public class GetInvitationQueryHandler(
     IDelegationsRepository delegations,
-    IHoldingDetailRepository holdings)
+    InvitationDetailsService details)
     : IQueryHandler<GetInvitationQuery, InvitationDetailsDto>
 {
     public async Task<InvitationDetailsDto> Handle(GetInvitationQuery request, CancellationToken cancellationToken)
@@ -18,17 +18,7 @@ public class GetInvitationQueryHandler(
             request.RecipientEmail.Trim(), invitation.DelegateEmail.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new NotFoundException("Invitation is not available.");
 
-        string? businessName = null;
-        var rows = new List<InvitationHoldingDto>();
-        foreach (var cph in invitation.CphNumbers)
-        {
-            var holding = await holdings.GetHoldingDetailByCphAsync(cph, cancellationToken);
-            businessName ??= holding?.Associations
-                .FirstOrDefault(x => x.CustomerNumber == invitation.BusinessId)?.Name;
-            rows.Add(new InvitationHoldingDto(cph, holding?.Name));
-        }
-
-        // Expiry is evaluated at read time; a GET never changes status or grants access.
-        return new InvitationDetailsDto(invitation.ToDto(DateTime.UtcNow), businessName, rows);
+        // A GET evaluates expiry without changing the stored invitation.
+        return await details.GetAsync(invitation, cancellationToken);
     }
 }

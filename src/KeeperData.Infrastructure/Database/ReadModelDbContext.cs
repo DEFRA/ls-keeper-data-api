@@ -15,6 +15,8 @@ public class ReadModelDbContext : DbContext
 
     public DbSet<PartyEntity> Parties => Set<PartyEntity>();
 
+    public DbSet<PartyContactEntity> PartyContacts => Set<PartyContactEntity>();
+
     public DbSet<HoldingEntity> Holdings => Set<HoldingEntity>();
 
     public DbSet<PartyRoleEntity> PartyRoles => Set<PartyRoleEntity>();
@@ -25,6 +27,12 @@ public class ReadModelDbContext : DbContext
         {
             entity.ToTable("Party");
             entity.HasKey(e => e.Id);
+        });
+
+        modelBuilder.Entity<PartyContactEntity>(entity =>
+        {
+            entity.ToTable("PartyContact");
+            entity.HasKey(e => new { e.PartyId, e.Type, e.Value });
         });
 
         modelBuilder.Entity<HoldingEntity>(entity =>

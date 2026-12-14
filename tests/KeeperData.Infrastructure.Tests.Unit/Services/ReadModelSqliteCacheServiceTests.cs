@@ -93,6 +93,24 @@ public class ReadModelSqliteCacheServiceTests : IDisposable
         _service.GetCurrentDbPath().Should().BeNull();
     }
 
+    /// <summary>A read model exported before the bridge wrote PartyContact would load and then fail
+    /// every contact lookup, so it is refused and the copy already in service stays.</summary>
+    [Fact]
+    public async Task RefreshCache_WhenTheReadModelPredatesPartyContact_KeepsThePreviousCopy()
+    {
+        SetupArtifact("views/krds-db_20260821070003.sqlite", withPartyTable: true);
+        await _service.RefreshCacheAsync(CancellationToken.None);
+        var original = _service.GetCurrentSnapshot();
+
+        SetupArtifact("views/krds-db_20260822080004.sqlite", withPartyTable: true, withContactTable: false);
+        var result = await _service.ForceRefreshAsync(false);
+
+        result.Status.Should().Be("Failed");
+        result.Error.Should().Contain("PartyContact");
+        _service.GetCurrentSnapshot().Should().BeSameAs(original);
+        _service.CachedFileName.Should().Be("krds-db_20260821070003.sqlite");
+    }
+
     [Fact]
     public async Task RefreshCache_WhenReplacementIndexCannotBuild_KeepsExistingSnapshot()
     {
@@ -179,9 +197,9 @@ public class ReadModelSqliteCacheServiceTests : IDisposable
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    private void SetupArtifact(string objectKey, bool withPartyTable, bool withHoldingTable = true, bool blockIndexCreation = false)
+    private void SetupArtifact(string objectKey, bool withPartyTable, bool withHoldingTable = true, bool blockIndexCreation = false, bool withContactTable = true)
     {
-        var sourcePath = CreateReadModelFile(objectKey.Split('/').Last(), withPartyTable, withHoldingTable);
+        var sourcePath = CreateReadModelFile(objectKey.Split('/').Last(), withPartyTable, withHoldingTable, withContactTable);
 
         _mockArtifactSource
             .Setup(s => s.GetLatestAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -206,19 +224,26 @@ public class ReadModelSqliteCacheServiceTests : IDisposable
             });
     }
 
-    private string CreateReadModelFile(string fileName, bool withPartyTable, bool withHoldingTable)
+    private string CreateReadModelFile(string fileName, bool withPartyTable, bool withHoldingTable, bool withContactTable = true)
     {
         var path = Path.Combine(_tempDir, $"source_{fileName}");
         if (File.Exists(path))
             File.Delete(path);
+
+        // Every variant that carries Party carries PartyContact too unless asked not to, so each test
+        // fails - or passes - for the reason it names rather than at schema validation.
+        var contactTable = withContactTable
+            ? "CREATE TABLE PartyContact (PartyId TEXT NOT NULL, Type TEXT NOT NULL, Value TEXT NOT NULL, Ordinal INTEGER NOT NULL);"
+            : string.Empty;
 
         using (var connection = new SqliteConnection($"Data Source={path}"))
         {
             connection.Open();
             using var cmd = connection.CreateCommand();
             cmd.CommandText = withPartyTable && withHoldingTable
-                ? """
+                ? $"""
                   CREATE TABLE Party (Id TEXT NOT NULL, SourcePartyId TEXT, OrganisationName TEXT, PersonTitle TEXT, GivenName TEXT, Initials TEXT, FamilyName TEXT, Email TEXT, Mobile TEXT, Telephone TEXT, AddressLine1 TEXT, AddressStreet TEXT, AddressTown TEXT, AddressLocality TEXT, AddressNation TEXT, AddressPostcode TEXT, AddressCountryCode TEXT);
+                  {contactTable}
                   CREATE TABLE PartyRole (Id TEXT NOT NULL, PartyId TEXT, HoldingId TEXT);
                   CREATE TABLE Holding (Id TEXT NOT NULL, Cph TEXT, FeatureName TEXT, CphType TEXT, Udprn TEXT,
                       SaonDescription TEXT, SaonStartNumber TEXT, SaonStartNumberSuffix TEXT,
@@ -228,7 +253,7 @@ public class ReadModelSqliteCacheServiceTests : IDisposable
                       Town TEXT, Postcode TEXT, OsMapReference TEXT);
                   """
                 : withPartyTable
-                    ? "CREATE TABLE Party (Id TEXT NOT NULL)"
+                    ? $"CREATE TABLE Party (Id TEXT NOT NULL); {contactTable}"
                     : "CREATE TABLE Something (Id TEXT NOT NULL)";
             cmd.ExecuteNonQuery();
         }
