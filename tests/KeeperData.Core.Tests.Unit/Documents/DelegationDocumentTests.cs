@@ -13,4 +13,12 @@ public class DelegationDocumentTests
         index.Options.Unique.Should().BeTrue();
         index.Options.Sparse.Should().BeTrue();
     }
+
+    [Fact]
+    public void GetIndexModels_DelegateAccountStatusIndex_ShouldBeSparse()
+    {
+        var index = DelegationDocument.GetIndexModels().Single(x => x.Options.Name == "idx_delegateAccountId_status");
+
+        index.Options.Sparse.Should().BeTrue();
+    }
 }

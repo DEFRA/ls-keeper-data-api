@@ -42,7 +42,7 @@ public class AcceptInvitationTests
         _delegations.Setup(x => x.TryRespondAsync(_invitation, "recipient", "active", It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
     private Task<KeeperData.Core.DTOs.DelegationDto> Accept(string email = "ivy@example.com") =>
-        new AcceptInvitationCommandHandler(_delegations.Object, _accounts.Object).Handle(new(Id, "subject", email), default);
+        new AcceptInvitationCommandHandler(new InvitationResponseService(_delegations.Object, _accounts.Object)).Handle(new(Id, "subject", email), default);
 
     [Fact]
     public async Task AcceptBindsRecipientAndRecordsOfferedRoleHoldingsAndOutcomeAtomically()
@@ -113,6 +113,12 @@ public class AcceptInvitationTests
     [Fact]
     public async Task MyDelegationsAreScopedToBoundAccountAndActiveStatus()
     {
+        var holdings = new Mock<IHoldingDetailRepository>();
+        holdings.Setup(x => x.GetHoldingDetailByCphAsync("12/345/0001", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new KeeperData.Core.DTOs.HoldingDetail("12/345/0001", null, "Hillside Farm", null, null,
+                new KeeperData.Core.DTOs.HoldingLocation(null, null, null, KeeperData.Core.DTOs.HoldingAddress.Empty, KeeperData.Core.DTOs.HoldingAddress.Empty),
+                [new KeeperData.Core.DTOs.HoldingAssociation("C1", null, null, null, "Hillside Ltd", "organisation",
+                    null, null, null, [], [], [], new KeeperData.Core.DTOs.PartyAddress(null, null, null, null, null, null, null), [])], [], []));
         _delegations.Setup(x => x.FindAsync(It.IsAny<Expression<Func<DelegationDocument, bool>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Expression<Func<DelegationDocument, bool>> filter, CancellationToken _) =>
             {
@@ -120,7 +126,10 @@ public class AcceptInvitationTests
                 var wrong = new DelegationDocument { Id = "other", BusinessId = "C2", DelegatorAccountId = "inviter", DelegateName = "Other", DelegateEmail = "other@example.com", Role = "delegate", Status = "active", DelegateAccountId = "other" };
                 return new[] { valid, wrong, _invitation }.Where(filter.Compile()).ToList();
             });
-        var result = await new GetMyDelegationsQueryHandler(_delegations.Object, _accounts.Object).Handle(new("subject"), default);
-        result.Should().ContainSingle().Which.CphNumbers.Should().Equal("12/345/0001");
+        var result = await new GetMyDelegationsQueryHandler(_delegations.Object, _accounts.Object, new InvitationDetailsService(holdings.Object)).Handle(new("subject"), default);
+        var active = result.Should().ContainSingle().Subject;
+        active.CphNumbers.Should().Equal("12/345/0001");
+        active.BusinessName.Should().Be("Hillside Ltd");
+        active.Holdings.Should().ContainSingle().Which.Should().Be(new KeeperData.Core.DTOs.InvitationHoldingDto("12/345/0001", "Hillside Farm"));
     }
 }

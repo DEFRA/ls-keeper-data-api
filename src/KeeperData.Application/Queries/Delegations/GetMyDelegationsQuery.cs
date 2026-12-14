@@ -11,7 +11,10 @@ public class GetMyDelegationsQueryValidator : AbstractValidator<GetMyDelegations
     public GetMyDelegationsQueryValidator() => RuleFor(x => x.Subject).NotEmpty().MaximumLength(256);
 }
 
-public class GetMyDelegationsQueryHandler(IDelegationsRepository delegations, IUserAccountsRepository accounts)
+public class GetMyDelegationsQueryHandler(
+    IDelegationsRepository delegations,
+    IUserAccountsRepository accounts,
+    InvitationDetailsService details)
     : IQueryHandler<GetMyDelegationsQuery, List<DelegationDto>>
 {
     public async Task<List<DelegationDto>> Handle(GetMyDelegationsQuery request, CancellationToken cancellationToken)
@@ -20,6 +23,9 @@ public class GetMyDelegationsQueryHandler(IDelegationsRepository delegations, IU
         if (account is null || account.Deleted) return [];
         // Bound account identity, not an email lookup or a caller-supplied account ID.
         var found = await delegations.FindAsync(x => x.DelegateAccountId == account.Id && x.Status == DelegationStatuses.Active, cancellationToken);
-        return found.Select(x => x.ToDto()).ToList();
+        var results = new List<DelegationDto>(found.Count);
+        foreach (var delegation in found)
+            results.Add((await details.GetAsync(delegation, cancellationToken)).Invitation);
+        return results;
     }
 }

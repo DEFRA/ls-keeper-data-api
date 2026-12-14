@@ -94,7 +94,10 @@ public class DelegationDocument : IEntity, IContainsIndexes
             new CreateIndexOptions { Name = "uidx_liveKey", Unique = true, Sparse = true }),
         new CreateIndexModel<BsonDocument>(
             Builders<BsonDocument>.IndexKeys.Ascending("businessId"),
-            new CreateIndexOptions { Name = "idx_businessId" })
+            new CreateIndexOptions { Name = "idx_businessId" }),
+        new CreateIndexModel<BsonDocument>(
+            Builders<BsonDocument>.IndexKeys.Ascending("delegateAccountId").Ascending("status"),
+            new CreateIndexOptions { Name = "idx_delegateAccountId_status", Sparse = true })
     ];
 }
 
