@@ -38,7 +38,7 @@ public class GetInvitationQueryTests
             .ReturnsAsync(new HoldingDetail("12/345/0001", null, "Hillside", null, null,
                 new HoldingLocation(null, null, null, HoldingAddress.Empty, HoldingAddress.Empty),
                 [new HoldingAssociation("C1000001", null, null, null, "Hillside Ltd", "organisation",
-                    null, null, null, new PartyAddress(null, null, null, null, null, null, null), [])], [], []));
+                    null, null, null, [], [], [], new PartyAddress(null, null, null, null, null, null, null), [])], [], []));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class GetInvitationQueryTests
     [Fact]
     public async Task MissingInvitationHasTheSameResponseAsAWrongRecipient()
     {
-        var sut = new GetInvitationQueryHandler(_delegations.Object, _holdings.Object);
+        var sut = new GetInvitationQueryHandler(_delegations.Object, new InvitationDetailsService(_holdings.Object));
         var act = () => sut.Handle(new GetInvitationQuery(Guid.NewGuid().ToString(), "priya@example.com"), CancellationToken.None);
         await act.Should().ThrowAsync<NotFoundException>().WithMessage("Invitation is not available.");
         _holdings.VerifyNoOtherCalls();
@@ -111,6 +111,6 @@ public class GetInvitationQueryTests
     }
 
     private Task<InvitationDetailsDto> Handle(string email) =>
-        new GetInvitationQueryHandler(_delegations.Object, _holdings.Object)
+        new GetInvitationQueryHandler(_delegations.Object, new InvitationDetailsService(_holdings.Object))
             .Handle(new GetInvitationQuery(Id, email), CancellationToken.None);
 }
