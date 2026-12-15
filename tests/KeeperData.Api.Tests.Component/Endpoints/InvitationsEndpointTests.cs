@@ -1,0 +1,155 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using FluentAssertions;
+using KeeperData.Api.Setup;
+using KeeperData.Application;
+using KeeperData.Application.Queries.Delegations;
+using KeeperData.Core.DTOs;
+using KeeperData.Core.Exceptions;
+using KeeperData.Tests.Common.Utilities;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using Moq;
+
+namespace KeeperData.Api.Tests.Component.Endpoints;
+
+public class InvitationsEndpointTests : IDisposable
+{
+    private const string Id = "39b1fb7b-e705-4670-ad8c-20ddf31dc0f3";
+    private const string Issuer = "https://identity.example/";
+    private const string Audience = "approved-lis-client";
+    private readonly RSA _rsa = RSA.Create(2048);
+    private readonly AppWebApplicationFactory _factory;
+    private readonly HttpClient _client;
+    private readonly Mock<IRequestExecutor> _executor = new();
+
+    public InvitationsEndpointTests()
+    {
+        _factory = new AppWebApplicationFactory(new Dictionary<string, string?>
+        {
+            ["InvitationIdentity:DiscoveryUrl"] = "https://identity.example/.well-known/openid-configuration",
+            ["InvitationIdentity:ClientId"] = Audience
+        });
+        _executor.Setup(x => x.ExecuteQuery(
+            new GetInvitationQuery(Id, "priya@example.com"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new InvitationDetailsDto(new DelegationDto
+            {
+                Id = Id,
+                BusinessId = "C1000001",
+                DelegateName = "Priya",
+                DelegateEmail = "priya@example.com",
+                Role = "delegate",
+                Status = "invited"
+            }, "Hillside Ltd", []));
+        _client = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddInvitationAuthentication(
+                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["InvitationIdentity:DiscoveryUrl"] = "https://identity.example/.well-known/openid-configuration",
+                    ["InvitationIdentity:ClientId"] = Audience
+                }).Build(),
+                new HostingEnvironment { EnvironmentName = "Production" });
+            services.AddSingleton(_executor.Object);
+            services.PostConfigure<JwtBearerOptions>(InvitationAuthentication.Scheme, options =>
+            {
+                options.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer };
+                options.Configuration.SigningKeys.Add(new RsaSecurityKey(_rsa) { KeyId = "test-key" });
+                options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(options.Configuration);
+                options.RefreshOnIssuerKeyNotFound = false;
+            });
+        })).CreateClient();
+    }
+
+    [Fact]
+    public async Task ValidSignedIdentityAndServiceCredentialsReturnTheInvitation()
+    {
+        var response = await Send(Token());
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Hillside Ltd");
+        _executor.Verify(x => x.ExecuteQuery(new GetInvitationQuery(Id, "priya@example.com"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task BrowserQueryCannotOverrideTheTokenRecipient()
+    {
+        await Send(Token(), query: "?accountId=someone-else&email=attacker@example.com");
+        _executor.Verify(x => x.ExecuteQuery(new GetInvitationQuery(Id, "priya@example.com"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ServiceCredentialsAloneCannotReadRecipientDetails()
+    {
+        (await Send(null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        _executor.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task IdentityTokenAloneCannotCallTheService()
+    {
+        (await Send(Token(), serviceCredentials: false)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        _executor.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("issuer")]
+    [InlineData("audience")]
+    [InlineData("expired")]
+    [InlineData("signature")]
+    [InlineData("subject")]
+    [InlineData("email")]
+    public async Task InvalidIdentityCannotReachTheQuery(string invalid)
+    {
+        (await Send(Token(invalid))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        _executor.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task MissingOrWrongRecipientInvitationReturns404()
+    {
+        _executor.Setup(x => x.ExecuteQuery(It.IsAny<GetInvitationQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NotFoundException("Invitation is not available."));
+        (await Send(Token())).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private string Token(string? invalid = null)
+    {
+        var key = invalid == "signature" ? new RsaSecurityKey(RSA.Create(2048)) : new RsaSecurityKey(_rsa);
+        key.KeyId = "test-key";
+        var claims = new List<Claim>();
+        if (invalid != "subject") claims.Add(new Claim("sub", "recipient-subject"));
+        if (invalid != "email") claims.Add(new Claim("email", "priya@example.com"));
+        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            invalid == "issuer" ? "https://another.example/" : Issuer,
+            invalid == "audience" ? "another-client" : Audience,
+            claims,
+            DateTime.UtcNow.AddHours(-2),
+            invalid == "expired" ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow.AddMinutes(5),
+            new SigningCredentials(key, SecurityAlgorithms.RsaSha256)));
+    }
+
+    private Task<HttpResponseMessage> Send(string? token, bool serviceCredentials = true, string query = "")
+    {
+        _client.DefaultRequestHeaders.Clear();
+        if (serviceCredentials) _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        if (token is not null) _client.DefaultRequestHeaders.Add(InvitationAuthentication.TokenHeader, token);
+        return _client.GetAsync($"/api/v2/delegations/{Id}{query}");
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+        _rsa.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

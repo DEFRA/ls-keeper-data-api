@@ -339,3 +339,39 @@ grep "health.*check" <log-file>
 ---
 *Last Updated: January 2026*
 *Version: 1.0*
+
+## Recipient invitation viewing (LKPR-423)
+
+`GET /api/v2/delegations/{invitationId}` is a read-only recipient endpoint.
+It requires the existing BasicOrBearer service credentials **and** a signed
+Defra ID ID token in `X-Defra-Id-Token`. The API independently verifies RS256
+signature, discovery issuer, approved client audience and expiry. Recipient
+email comes from the verified `email` claim (or B2C `emails` claim); an account
+ID or email query parameter cannot select another recipient.
+
+Configure these environment variables on ls-keeper-data-api:
+
+- `InvitationIdentity__DiscoveryUrl`: the same approved discovery URL as the UI.
+- `InvitationIdentity__ClientId`: the same approved client ID as the UI.
+
+There is no additional secret. With neither setting, this endpoint returns 503
+and existing endpoints remain unchanged. A partial/invalid configuration fails
+startup. HTTPS metadata is required outside ASP.NET Development; only loopback
+HTTP discovery is allowed in Development. API outbound proxy access must allow
+discovery and JWKS. Do not log the identity header, tokens or recipient emails.
+
+The response has `invitation` (DelegationDto), `businessName` (nullable) and
+`holdings` (`cphNumber`, nullable `name`). Names come from the SAM read model;
+the CPH numbers and offered role come from the stored invitation. Missing names
+do not remove holdings. Missing and wrong-recipient invitations return the same
+404. Invalid/expired identity returns 401; the UI obtains a fresh login. The
+response is not cacheable. Expired invitations are reported as expired without
+writing status or audit entries during GET. This operation never grants access.
+
+Acceptance, decline and email delivery remain separate stories. In particular,
+do not treat possession of an invitation ID as acceptance or proof of identity.
+
+Run the normal unit/component suite:
+`dotnet test KeeperData.Api.sln --filter "Dependence!=testcontainers"`.
+New tests validate real signed identity tokens, service authentication,
+recipient isolation, read-only expiry, unavailable invitations and missing names.

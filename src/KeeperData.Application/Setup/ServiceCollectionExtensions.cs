@@ -1,4 +1,5 @@
 using FluentValidation;
+using KeeperData.Application.Queries.Delegations;
 using KeeperData.Application.Configuration;
 using KeeperData.Application.Queries.Countries.Adapters;
 using KeeperData.Application.Queries.Parties.Adapters;
@@ -20,6 +21,7 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddScoped<IRequestExecutor, RequestExecutor>();
+        services.AddScoped<InvitationDetailsService>();
         RegisterValidationConfig(configuration, services);
 
         services.AddValidatorsFromAssemblyContaining<IRequestExecutor>();
