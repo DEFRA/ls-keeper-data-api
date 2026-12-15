@@ -35,6 +35,7 @@ public class InvitationResponseServiceTests
 
     [Theory]
     [InlineData(InvitationDecision.Accept)]
+    [InlineData(InvitationDecision.Decline)]
     public async Task MissingOrDeletedAccountCannotRespond(InvitationDecision decision)
     {
         _recipient.Deleted = true;
@@ -69,6 +70,7 @@ public class InvitationResponseServiceTests
     }
     [Theory]
     [InlineData(InvitationDecision.Accept)]
+    [InlineData(InvitationDecision.Decline)]
     public async Task AuditFallsBackToAccountEmailAndUsesCurrentUtcTime(InvitationDecision decision)
     {
         await Respond(decision);
@@ -88,9 +90,10 @@ public class InvitationResponseServiceTests
     [InlineData("39b1fb7b-e705-4670-ad8c-20ddf31dc0f3", "", "ivy@example.com", false)]
     [InlineData("39b1fb7b-e705-4670-ad8c-20ddf31dc0f3", "subject", "", false)]
     [InlineData("39b1fb7b-e705-4670-ad8c-20ddf31dc0f3", "subject", "not-an-email", false)]
-    public void AcceptCommandValidatesTheIdentityContract(string id, string subject, string email, bool valid)
+    public void BothCommandsValidateTheSameIdentityContract(string id, string subject, string email, bool valid)
     {
         new AcceptInvitationCommandValidator().Validate(new AcceptInvitationCommand(id, subject, email)).IsValid.Should().Be(valid);
+        new DeclineInvitationCommandValidator().Validate(new DeclineInvitationCommand(id, subject, email)).IsValid.Should().Be(valid);
     }
 
     private sealed class MutableClock : TimeProvider

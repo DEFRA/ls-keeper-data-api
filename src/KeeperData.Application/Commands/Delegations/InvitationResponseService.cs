@@ -5,7 +5,7 @@ using KeeperData.Core.Repositories;
 
 namespace KeeperData.Application.Commands.Delegations;
 
-public enum InvitationDecision { Accept }
+public enum InvitationDecision { Accept, Decline }
 
 /// <summary>Checks recipient and invitation state once for both response journeys.</summary>
 public sealed class InvitationResponseService(
@@ -20,6 +20,7 @@ public sealed class InvitationResponseService(
         var (status, action) = decision switch
         {
             InvitationDecision.Accept => (DelegationStatuses.Active, DelegationAuditActions.InvitationAccepted),
+            InvitationDecision.Decline => (DelegationStatuses.Declined, DelegationAuditActions.InvitationDeclined),
             _ => throw new ArgumentOutOfRangeException(nameof(decision))
         };
         var invitation = await delegations.GetByIdAsync(request.InvitationId, cancellationToken);

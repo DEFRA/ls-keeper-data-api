@@ -40,9 +40,20 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
             new GetInvitationQuery(invitationId, identity.Email!), cancellationToken);
         return Ok(result);
     }
+    /// <summary>Accept an invitation using the verified recipient identity.</summary>
+    /// <remarks>
+    /// Requires service authentication and a signed Defra ID token in X-Defra-Id-Token.
+    /// Atomically activates the delegation for the verified recipient account and appends an audit entry.
+    /// Retries by the same bound recipient are idempotent.
+    /// </remarks>
     [HttpPost("{invitationId}/accept")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(DelegationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> AcceptInvitation(string invitationId, CancellationToken cancellationToken)
     {
         var identity = await RecipientIdentity();
@@ -50,9 +61,38 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
         return Ok(await executor.ExecuteCommand(new AcceptInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
     }
 
+    /// <summary>Decline an invitation using the verified recipient identity.</summary>
+    /// <remarks>
+    /// Requires service authentication and a signed Defra ID token in X-Defra-Id-Token.
+    /// Atomically marks the invitation declined without granting access and appends an audit entry.
+    /// Retries by the same bound recipient are idempotent.
+    /// </remarks>
+    [HttpPost("{invitationId}/decline")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(DelegationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> DeclineInvitation(string invitationId, CancellationToken cancellationToken)
+    {
+        var identity = await RecipientIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteCommand(new DeclineInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
+    }
+
+    /// <summary>List active delegations bound to the verified recipient identity.</summary>
+    /// <remarks>
+    /// Requires service authentication and a signed Defra ID token in X-Defra-Id-Token.
+    /// Returns only active delegations bound to the verified subject account, enriched with business and holding names where available.
+    /// </remarks>
     [HttpGet("mine")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(List<DelegationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> MyDelegations(CancellationToken cancellationToken)
     {
         var identity = await RecipientIdentity();

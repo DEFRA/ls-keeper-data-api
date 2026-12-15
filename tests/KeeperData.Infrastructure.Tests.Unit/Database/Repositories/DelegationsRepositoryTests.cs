@@ -42,9 +42,10 @@ public class DelegationsRepositoryTests
     }
 
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(0, false)]
-    public async Task ResponseUsesConditionalPendingUnexpiredWriteAndAtomicAudit(long modified, bool expected)
+    [InlineData(1, true, "active")]
+    [InlineData(0, false, "active")]
+    [InlineData(1, true, "declined")]
+    public async Task ResponseUsesConditionalPendingUnexpiredWriteAndAtomicAudit(long modified, bool expected, string outcome)
     {
         FilterDefinition<DelegationDocument>? captured = null;
         UpdateDefinition<DelegationDocument>? change = null;
@@ -56,7 +57,7 @@ public class DelegationsRepositoryTests
         var now = DateTime.UtcNow;
         invitation.InvitationExpiresDate = now.AddDays(1);
         var audit = new DelegationAuditEntry { Date = now, Action = "invitation-accepted", ActorName = "Ivy", RecipientEmail = "ivy@example.com", BusinessId = "C1", Role = "delegate", Outcome = "active" };
-        (await _sut.TryRespondAsync(invitation, "recipient", "active", audit)).Should().Be(expected);
+        (await _sut.TryRespondAsync(invitation, "recipient", outcome, audit)).Should().Be(expected);
         var match = ((ExpressionFilterDefinition<DelegationDocument>)captured!).Expression.Compile();
         match(invitation).Should().BeTrue();
         invitation.Status = "active"; match(invitation).Should().BeFalse();
@@ -64,7 +65,8 @@ public class DelegationsRepositoryTests
         invitation.Status = "invited"; invitation.InvitationExpiresDate = now; match(invitation).Should().BeFalse();
         var registry = MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry;
         var updateDoc = change!.Render(new RenderArgs<DelegationDocument>(registry.GetSerializer<DelegationDocument>(), registry));
-        updateDoc["$set"]["status"].AsString.Should().Be("active");
+        updateDoc["$set"]["status"].AsString.Should().Be(outcome);
+        updateDoc.AsBsonDocument.Contains("$unset").Should().Be(outcome == "declined");
         updateDoc["$set"]["delegateAccountId"].AsString.Should().Be("recipient");
         updateDoc["$push"]["auditTrail"]["action"].AsString.Should().Be("invitation-accepted");
     }

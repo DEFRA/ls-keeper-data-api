@@ -32,6 +32,7 @@ public class DelegationsRepository(
             .Set(x => x.DelegateAccountId, accountId)
             .Set(x => x.LastUpdatedDate, audit.Date)
             .Push(x => x.AuditTrail, audit);
+        if (status == DelegationStatuses.Declined) update = update.Unset(x => x.LiveKey);
         var result = await _collection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
         return result.ModifiedCount == 1;
     }
