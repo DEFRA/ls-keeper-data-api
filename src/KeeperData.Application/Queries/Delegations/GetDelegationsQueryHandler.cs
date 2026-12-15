@@ -19,12 +19,9 @@ public class GetDelegationsQueryHandler(
             throw new ForbiddenException("You can only see who has access to a business you are the CPH holder for.");
 
         var found = await delegations.FindAsync(x => x.BusinessId == request.BusinessId, cancellationToken);
-        var now = DateTime.UtcNow;
 
-        // A new invitation replaces an expired one, so only each person's latest counts.
         return found
-            .GroupBy(x => x.DelegateEmail)
-            .Select(x => x.MaxBy(d => d.CreatedDate)!.ToDto(now))
+            .LatestPerPerson(DateTime.UtcNow)
             .OrderBy(x => x.DelegateName, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
