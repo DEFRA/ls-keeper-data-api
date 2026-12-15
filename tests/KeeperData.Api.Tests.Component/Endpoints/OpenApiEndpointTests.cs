@@ -42,6 +42,8 @@ public sealed class OpenApiEndpointTests : IDisposable
             "/api/v2/delegations",
             "/api/v2/delegations/people",
             "/api/v2/delegations/{invitationId}",
+            "/api/v2/delegations/{invitationId}/accept",
+            "/api/v2/delegations/mine",
             "/api/v2/holdings",
             "/api/v2/holdings/{county}/{parish}/{holding}",
             "/api/v2/user-accounts",

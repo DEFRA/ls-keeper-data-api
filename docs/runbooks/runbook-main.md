@@ -375,3 +375,10 @@ Run the normal unit/component suite:
 `dotnet test KeeperData.Api.sln --filter "Dependence!=testcontainers"`.
 New tests validate real signed identity tokens, service authentication,
 recipient isolation, read-only expiry, unavailable invitations and missing names.
+
+
+### Invitation acceptance (LKPR-425)
+
+POST /api/v2/delegations/{invitationId}/accept requires service credentials and the recipient signed ID token. Subject and email come only from token verification. The account must exist with matching subject/email; the inviter must still hold all offered CPHs in their current association snapshot. Acceptance binds an active Delegate relationship to that account and records the audit event in one conditional MongoDB write. No CPH-holder associations are modified. GET /api/v2/delegations/mine exposes only active relationships bound to the verified subject account. Existing holding/service endpoints must use this delegated permission model before granting access; the UI currently exposes a delegated-holdings overview, not livestock record operations.
+
+Retries of an already accepted invitation by the same account succeed without another audit entry. Wrong recipients return 404; expired/withdrawn/concurrently changed invitations return 409. Re-invitation expiry also uses a conditional write, so it cannot overwrite a concurrent acceptance. Administrator status is visible via the existing business delegation list; email notifications remain separate Notify work.

@@ -69,7 +69,8 @@ public class CreateDelegationCommandHandler(
         existing.LastUpdatedDate = now;
         existing.AuditTrail.Add(Audit(existing, DelegationAuditActions.InvitationExpired, null, "System", existing.InvitationExpiresDate));
 
-        await delegations.UpdateAsync(existing, cancellationToken);
+        if (!await delegations.TryExpireAsync(existing, now, cancellationToken))
+            throw new ConflictException(AlreadyLive);
     }
 
     private static DelegationDocument BuildInvitation(

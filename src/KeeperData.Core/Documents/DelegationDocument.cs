@@ -42,6 +42,11 @@ public class DelegationDocument : IEntity, IContainsIndexes
     [JsonPropertyName("delegateEmail")]
     public required string DelegateEmail { get; set; }
 
+    [BsonElement("delegateAccountId")]
+    [JsonPropertyName("delegateAccountId")]
+    [BsonIgnoreIfNull]
+    public string? DelegateAccountId { get; set; }
+
     [BsonElement("role")]
     [JsonPropertyName("role")]
     public required string Role { get; set; }
@@ -89,7 +94,10 @@ public class DelegationDocument : IEntity, IContainsIndexes
             new CreateIndexOptions { Name = "uidx_liveKey", Unique = true, Sparse = true }),
         new CreateIndexModel<BsonDocument>(
             Builders<BsonDocument>.IndexKeys.Ascending("businessId"),
-            new CreateIndexOptions { Name = "idx_businessId" })
+            new CreateIndexOptions { Name = "idx_businessId" }),
+        new CreateIndexModel<BsonDocument>(
+            Builders<BsonDocument>.IndexKeys.Ascending("delegateAccountId").Ascending("status"),
+            new CreateIndexOptions { Name = "idx_delegateAccountId_status", Sparse = true })
     ];
 }
 
@@ -159,6 +167,7 @@ public static class DelegationRoles
 
 public static class DelegationAuditActions
 {
+    public const string InvitationAccepted = "invitation-accepted";
     public const string InvitationCreated = "invitation-created";
     public const string InvitationExpired = "invitation-expired";
 }
