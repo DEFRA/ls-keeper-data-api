@@ -134,6 +134,9 @@ public class HoldingsEndpointTests : IClassFixture<AppTestFixture>
                     Email: "krds-test06@livestockinformationb2cqa.onmicrosoft.com",
                     Mobile: null,
                     Telephone: "01206 999999",
+                    Emails: ["krds-test06@livestockinformationb2cqa.onmicrosoft.com", "office@testfarm06.test"],
+                    Mobiles: [],
+                    Telephones: ["01206 999999"],
                     Address: new PartyAddress(
                         AddressLine1: "Test Farm 06",
                         AddressLine2: "Layer Road",
@@ -177,6 +180,10 @@ public class HoldingsEndpointTests : IClassFixture<AppTestFixture>
         result.Location.CorrespondenceAddress.Should().Be(HoldingAddress.Empty);
         result.Associations.Should().HaveCount(1);
         result.Associations[0].Roles.Should().HaveCount(3);
+        result.Associations[0].Email.Should().Be("krds-test06@livestockinformationb2cqa.onmicrosoft.com");
+        result.Associations[0].Emails.Should().Equal(
+            "krds-test06@livestockinformationb2cqa.onmicrosoft.com", "office@testfarm06.test");
+        result.Associations[0].Mobiles.Should().BeEmpty();
         result.AllowedSpecies.Should().BeEquivalentTo(["CHK", "CTT", "PG", "SHP"]);
         result.Marks.Should().HaveCount(1);
     }

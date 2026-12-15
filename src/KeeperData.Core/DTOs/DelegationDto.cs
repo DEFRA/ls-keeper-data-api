@@ -54,4 +54,12 @@ public class DelegationDto
 
     [JsonPropertyName("createdDate")]
     public DateTime CreatedDate { get; set; }
+
+    [JsonPropertyName("businessName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BusinessName { get; set; }
+
+    [JsonPropertyName("holdings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InvitationHoldingDto>? Holdings { get; set; }
 }

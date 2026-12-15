@@ -1,4 +1,5 @@
 using KeeperData.Core.DTOs;
+using KeeperData.Core.Entities.ReadModel;
 using KeeperData.Core.Repositories;
 using KeeperData.Core.Services;
 using Microsoft.EntityFrameworkCore;
@@ -6,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace KeeperData.Infrastructure.Database.Repositories;
 
 /// <summary>
-/// Resolves CPH access out of the cached read model by walking Party.Email to PartyRole to
-/// Holding.Cph. The read model masters this data, so nothing here is derived from Mongo.
+/// Resolves CPH access out of the cached read model by walking PartyContact to PartyRole to
+/// Holding.Cph. SAM lists several emails per party, and any one of them identifies the party. The
+/// read model masters this data, so nothing here is derived from Mongo.
 /// </summary>
 public class CphAssociationsRepository(IReadModelSqliteCacheService cacheService) : ICphAssociationsRepository
 {
@@ -31,17 +33,18 @@ public class CphAssociationsRepository(IReadModelSqliteCacheService cacheService
 
         await using var dbContext = new ReadModelDbContext(options);
 
-        // The read model stores emails as SAM supplies them and indexes them case-sensitively, so
-        // both sides are lowered here. Roles are stored lower case.
+        // The read model stores each email lower case and indexes it, so lowering the term is all
+        // an indexed equality match needs. Roles are stored lower case.
         var normalisedEmail = email.Trim().ToLowerInvariant();
         var normalisedRoles = roles.Select(role => role.Trim().ToLowerInvariant()).ToArray();
 
         var query =
-            from role in dbContext.PartyRoles.AsNoTracking()
+            from contact in dbContext.PartyContacts.AsNoTracking()
+            join role in dbContext.PartyRoles.AsNoTracking() on contact.PartyId equals role.PartyId
             join party in dbContext.Parties.AsNoTracking() on role.PartyId equals party.Id
             join holding in dbContext.Holdings.AsNoTracking() on role.HoldingId equals holding.Id
-            where party.Email != null
-                && party.Email.ToLower() == normalisedEmail
+            where contact.Type == PartyContactEntity.EmailType
+                && contact.Value == normalisedEmail
                 && normalisedRoles.Contains(role.Role)
             select new CphAssociationSourceDto
             {

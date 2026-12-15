@@ -1,4 +1,5 @@
 using KeeperData.Core.DTOs;
+using KeeperData.Core.Entities.ReadModel;
 using KeeperData.Core.Exceptions;
 using KeeperData.Core.Repositories;
 using KeeperData.Core.Services;
@@ -586,15 +587,13 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
     {
         const string sql = """
             SELECT
+                r.PartyId,
                 p.SourcePartyId,
                 p.PersonTitle,
                 p.GivenName,
                 p.Initials,
                 p.FamilyName,
                 p.OrganisationName,
-                p.Email,
-                p.Mobile,
-                p.Telephone,
                 p.AddressLine1,
                 p.AddressStreet,
                 p.AddressTown,
@@ -615,14 +614,18 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
         command.CommandText = sql;
         command.Parameters.Add(new SqliteParameter("$holdingId", holdingId));
 
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var row = new RowAccessor(reader);
         var partyMap = new Dictionary<string, PartyAccumulator>(StringComparer.OrdinalIgnoreCase);
 
-        while (await reader.ReadAsync(cancellationToken))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
-            ProcessAssociationRow(row, partyMap);
+            var row = new RowAccessor(reader);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                ProcessAssociationRow(row, partyMap);
+            }
         }
+
+        await ReadContactsAsync(connection, partyMap.Values, cancellationToken);
 
         return partyMap.Values.Select(p => p.ToHoldingAssociation()).ToList();
     }
@@ -631,15 +634,13 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
         RowAccessor row,
         Dictionary<string, PartyAccumulator> partyMap)
     {
+        var partyId = row.GetString("PartyId");
         var sourcePartyId = row.GetString("SourcePartyId");
         var personTitle = row.GetNullableString("PersonTitle");
         var givenName = row.GetNullableString("GivenName");
         var initials = row.GetNullableString("Initials");
         var familyName = row.GetNullableString("FamilyName");
         var organisationName = row.GetNullableString("OrganisationName");
-        var email = row.GetNullableString("Email");
-        var mobile = row.GetNullableString("Mobile");
-        var telephone = row.GetNullableString("Telephone");
         var addressLine1 = row.GetNullableString("AddressLine1");
         var addressLine2 = row.GetNullableString("AddressStreet");
         var addressTown = row.GetNullableString("AddressTown");
@@ -657,15 +658,13 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
 
             accumulator = new PartyAccumulator
             {
+                PartyId = partyId,
                 CustomerNumber = sourcePartyId,
                 Title = personTitle,
                 FirstName = givenName,
                 LastName = familyName,
                 Name = displayName,
                 PartyType = partyType,
-                Email = email,
-                Mobile = mobile,
-                Telephone = telephone,
                 Address = new PartyAddress(
                     AddressLine1: addressLine1,
                     AddressLine2: addressLine2,
@@ -679,6 +678,50 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
         }
 
         accumulator.AddRoleSpecies(roleCode, speciesCode);
+    }
+
+    /// <summary>
+    /// A party holds a list of each kind of contact, so they are read in one query of their own
+    /// rather than joined into the role rows, which would multiply those by every value.
+    /// </summary>
+    private static async Task ReadContactsAsync(
+        SqliteConnection connection,
+        IReadOnlyCollection<PartyAccumulator> accumulators,
+        CancellationToken cancellationToken)
+    {
+        if (accumulators.Count == 0)
+        {
+            return;
+        }
+
+        // A party associated with several holdings in one page has an accumulator per holding.
+        var accumulatorsByPartyId = accumulators.ToLookup(accumulator => accumulator.PartyId, StringComparer.Ordinal);
+
+        const string sql = """
+            SELECT c.PartyId, c.Type, c.Value
+            FROM PartyContact AS c
+            WHERE c.PartyId IN (SELECT value FROM json_each($partyIds))
+            ORDER BY c.PartyId, c.Type, c.Ordinal;
+            """;
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.Add(new SqliteParameter(
+            "$partyIds", JsonSerializer.Serialize(accumulatorsByPartyId.Select(group => group.Key))));
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var row = new RowAccessor(reader);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var partyId = row.GetString("PartyId");
+            var type = row.GetString("Type");
+            var value = row.GetString("Value");
+
+            foreach (var accumulator in accumulatorsByPartyId[partyId])
+            {
+                accumulator.AddContact(type, value);
+            }
+        }
     }
 
     private static async Task<IReadOnlyList<string>> ReadAllowedSpeciesAsync(
@@ -776,15 +819,13 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
         const string sql = """
             SELECT
                 r.HoldingId,
+                r.PartyId,
                 p.SourcePartyId,
                 p.PersonTitle,
                 p.GivenName,
                 p.Initials,
                 p.FamilyName,
                 p.OrganisationName,
-                p.Email,
-                p.Mobile,
-                p.Telephone,
                 p.AddressLine1,
                 p.AddressStreet,
                 p.AddressTown,
@@ -807,19 +848,24 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
 
         var resultMap = new Dictionary<string, Dictionary<string, PartyAccumulator>>(StringComparer.OrdinalIgnoreCase);
 
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var row = new RowAccessor(reader);
-        while (await reader.ReadAsync(cancellationToken))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
-            var holdingId = row.GetString("HoldingId");
-            if (!resultMap.TryGetValue(holdingId, out var partyMap))
+            var row = new RowAccessor(reader);
+            while (await reader.ReadAsync(cancellationToken))
             {
-                partyMap = new Dictionary<string, PartyAccumulator>(StringComparer.OrdinalIgnoreCase);
-                resultMap[holdingId] = partyMap;
-            }
+                var holdingId = row.GetString("HoldingId");
+                if (!resultMap.TryGetValue(holdingId, out var partyMap))
+                {
+                    partyMap = new Dictionary<string, PartyAccumulator>(StringComparer.OrdinalIgnoreCase);
+                    resultMap[holdingId] = partyMap;
+                }
 
-            ProcessAssociationRow(row, partyMap);
+                ProcessAssociationRow(row, partyMap);
+            }
         }
+
+        await ReadContactsAsync(
+            connection, [.. resultMap.Values.SelectMany(partyMap => partyMap.Values)], cancellationToken);
 
         return resultMap.ToDictionary(
             kvp => kvp.Key,
@@ -1079,18 +1125,33 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
 
     private sealed class PartyAccumulator
     {
+        public required string PartyId { get; init; }
         public required string CustomerNumber { get; init; }
         public string? Title { get; init; }
         public string? FirstName { get; init; }
         public string? LastName { get; init; }
         public string? Name { get; init; }
         public required string PartyType { get; init; }
-        public string? Email { get; init; }
-        public string? Mobile { get; init; }
-        public string? Telephone { get; init; }
         public required PartyAddress Address { get; init; }
 
         private readonly Dictionary<string, HashSet<string>> _roles = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<string> _emails = [];
+        private readonly List<string> _mobiles = [];
+        private readonly List<string> _telephones = [];
+
+        /// <summary>Appends in the order the values are read, which is the order SAM lists them.</summary>
+        public void AddContact(string type, string value)
+        {
+            var values = type switch
+            {
+                PartyContactEntity.EmailType => _emails,
+                PartyContactEntity.MobileType => _mobiles,
+                PartyContactEntity.TelephoneType => _telephones,
+                _ => null
+            };
+
+            values?.Add(value);
+        }
 
         public void AddRoleSpecies(string role, string? species)
         {
@@ -1122,9 +1183,12 @@ public partial class HoldingDetailRepository(IReadModelSqliteCacheService cacheS
                 LastName: LastName,
                 Name: Name,
                 PartyType: PartyType,
-                Email: Email,
-                Mobile: Mobile,
-                Telephone: Telephone,
+                Email: _emails.FirstOrDefault(),
+                Mobile: _mobiles.FirstOrDefault(),
+                Telephone: _telephones.FirstOrDefault(),
+                Emails: [.. _emails],
+                Mobiles: [.. _mobiles],
+                Telephones: [.. _telephones],
                 Address: Address,
                 Roles: roleList);
         }
