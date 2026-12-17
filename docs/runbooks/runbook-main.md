@@ -357,7 +357,8 @@ Configure these environment variables on ls-keeper-data-api:
 There is no additional secret. With neither setting, this endpoint returns 503
 and existing endpoints remain unchanged. A partial/invalid configuration fails
 startup. HTTPS metadata is required outside ASP.NET Development; only loopback
-HTTP discovery is allowed in Development. API outbound proxy access must allow
+or single-label container HTTP discovery hosts (e.g. `cdp-defra-id-stub`) are
+allowed in Development. API outbound proxy access must allow
 discovery and JWKS. Do not log the identity header, tokens or recipient emails.
 
 The response has `invitation` (DelegationDto), `businessName` (nullable) and

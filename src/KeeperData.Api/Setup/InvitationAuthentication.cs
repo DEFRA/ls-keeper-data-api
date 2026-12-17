@@ -18,9 +18,9 @@ public static class InvitationAuthentication
             return;
 
         if (string.IsNullOrWhiteSpace(clientId) || !Uri.TryCreate(discovery, UriKind.Absolute, out var uri)
-            || (uri.Scheme != "https" && !(environment.IsDevelopment() && uri.IsLoopback && uri.Scheme == "http"))
+            || (uri.Scheme != "https" && !(environment.IsDevelopment() && uri.Scheme == "http" && (uri.IsLoopback || (!string.IsNullOrEmpty(uri.Host) && !uri.Host.Contains('.')))))
             || !string.IsNullOrEmpty(uri.UserInfo))
-            throw new InvalidOperationException("InvitationIdentity requires a client id and HTTPS discovery URL (HTTP loopback is development-only).");
+            throw new InvalidOperationException("InvitationIdentity requires a client id and HTTPS discovery URL (HTTP loopback or single-label container hostnames are development-only).");
 
         services.AddAuthentication().AddJwtBearer(Scheme, options =>
         {
