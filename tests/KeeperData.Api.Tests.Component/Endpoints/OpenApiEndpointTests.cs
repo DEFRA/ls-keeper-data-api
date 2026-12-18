@@ -41,6 +41,7 @@ public sealed class OpenApiEndpointTests : IDisposable
             "/api/v2/cph-associations",
             "/api/v2/delegations",
             "/api/v2/delegations/people",
+            "/api/v2/delegations/eligibility",
             "/api/v2/delegations/{invitationId}",
             "/api/v2/delegations/{invitationId}/accept",
             "/api/v2/delegations/{invitationId}/decline",
@@ -53,6 +54,7 @@ public sealed class OpenApiEndpointTests : IDisposable
         paths.GetProperty("/api/v2/cph-associations").EnumerateObject().Select(operation => operation.Name).Should().Equal("get");
         paths.GetProperty("/api/v2/delegations").EnumerateObject().Select(operation => operation.Name).Should().BeEquivalentTo("get", "post");
         paths.GetProperty("/api/v2/delegations/people").EnumerateObject().Select(operation => operation.Name).Should().Equal("get");
+        paths.GetProperty("/api/v2/delegations/eligibility").EnumerateObject().Select(operation => operation.Name).Should().Equal("post");
         paths.GetProperty("/api/v2/holdings").EnumerateObject().Select(operation => operation.Name).Should().Equal("get");
         paths.GetProperty("/api/v2/holdings/{county}/{parish}/{holding}").EnumerateObject().Select(operation => operation.Name).Should().Equal("get");
         paths.GetProperty("/api/v2/user-accounts").EnumerateObject().Select(operation => operation.Name).Should().Equal("post");

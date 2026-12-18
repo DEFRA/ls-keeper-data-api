@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using FluentAssertions;
 using KeeperData.Application.Queries.Delegations;
 using KeeperData.Core.Documents;
@@ -58,7 +59,15 @@ public class GetPeopleWithAccessQueryTests
             .ReturnsAsync((Expression<Func<DelegationDocument, bool>> predicate, CancellationToken _) =>
                 _stored.Where(predicate.Compile()).ToList());
 
-        _sut = new GetPeopleWithAccessQueryHandler(_delegations.Object, _userAccounts.Object);
+        _delegations
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string accountId, string businessId, string role, CancellationToken _) =>
+                _stored.Where(x => x.DelegateAccountId == accountId && x.BusinessId == businessId && x.Status == "active" && x.Role == role).ToList());
+
+        _sut = new GetPeopleWithAccessQueryHandler(
+            _delegations.Object,
+            _userAccounts.Object,
+            new AppointmentService(_delegations.Object, Mock.Of<IGenericRepository<AppointmentRejectionDocument>>()));
     }
 
     [Fact]
@@ -195,6 +204,35 @@ public class GetPeopleWithAccessQueryTests
     }
 
     [Fact]
+    public async Task GivenAnActiveKeeperAdministrator_WhenListing_ThenTheyCanSeeEveryoneInRoleOrder()
+    {
+        var sam = Account("Sam", "Sam", "Admin");
+        _accounts.Add(sam);
+        Stored(
+            Delegation("Ann", DelegationStatuses.Active, 1),
+            Appointed(Delegation("Sam", DelegationStatuses.Active, 2), DelegationRoles.KeeperAdministrator, sam.Id));
+
+        var people = await _sut.Handle(new GetPeopleWithAccessQuery(sam.Id, BusinessId), CancellationToken.None);
+
+        people.Select(x => (x.Name, x.Role)).Should().Equal(
+            ("Jane Farmer", "cph-holder"),
+            ("Sam", "keeper-administrator"),
+            ("Ann", "delegate"));
+    }
+
+    [Theory]
+    [InlineData(DelegationStatuses.Invited, DelegationRoles.KeeperAdministrator)]
+    [InlineData(DelegationStatuses.Active, DelegationRoles.Delegate)]
+    public async Task GivenSomeoneWhoIsNotAnActiveKeeperAdministrator_WhenListing_ThenItIsForbidden(string status, string role)
+    {
+        var sam = Account("Sam", "Sam", "Admin");
+        _accounts.Add(sam);
+        Stored(Appointed(Delegation("Sam", status, 2), role, sam.Id));
+
+        await RefusedAsync(new GetPeopleWithAccessQuery(sam.Id, BusinessId));
+    }
+
+    [Fact]
     public async Task GivenADeletedAccount_WhenListing_ThenItIsForbidden()
     {
         _jane.Deleted = true;
@@ -216,7 +254,9 @@ public class GetPeopleWithAccessQueryTests
         var act = () => _sut.Handle(query, CancellationToken.None);
 
         await act.Should().ThrowAsync<ForbiddenException>();
-        _delegations.VerifyNoOtherCalls();
+        _delegations.Verify(
+            x => x.FindAsync(It.IsAny<Expression<Func<DelegationDocument, bool>>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     private Task<List<PersonWithAccessDto>> Handle() =>
@@ -258,6 +298,13 @@ public class GetPeopleWithAccessQueryTests
             }
         ]
     };
+
+    private static DelegationDocument Appointed(DelegationDocument delegation, string role, string accountId)
+    {
+        delegation.Role = role;
+        delegation.DelegateAccountId = accountId;
+        return delegation;
+    }
 
     private static CphAssociationDocument Association(string role, string partyId, string cphNumber) =>
         new() { IdentifierId = Guid.NewGuid().ToString(), CphNumber = cphNumber, Role = role, PartyId = partyId };

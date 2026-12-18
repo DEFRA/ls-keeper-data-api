@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using KeeperData.Core.Documents;
 using KeeperData.Core.DTOs;
 using KeeperData.Core.Exceptions;
@@ -7,11 +8,12 @@ namespace KeeperData.Application.Queries.Delegations;
 
 public class GetPeopleWithAccessQueryHandler(
     IDelegationsRepository delegations,
-    IUserAccountsRepository userAccounts)
+    IUserAccountsRepository userAccounts,
+    AppointmentService appointments)
     : IQueryHandler<GetPeopleWithAccessQuery, List<PersonWithAccessDto>>
 {
     // Roles in the order people are listed. Anything else goes last.
-    private static readonly string[] RoleOrder = [PersonWithAccessRoles.CphHolder, DelegationRoles.Delegate];
+    private static readonly string[] RoleOrder = [PersonWithAccessRoles.CphHolder, DelegationRoles.KeeperAdministrator, DelegationRoles.Delegate];
 
     // Ended delegations, such as withdrawn or revoked ones, belong in the history rather than here.
     private static readonly string[] ListedStatuses =
@@ -24,8 +26,8 @@ public class GetPeopleWithAccessQueryHandler(
         // The caller only tells us who is asking, so their right to see the list is checked here.
         var account = await userAccounts.GetByIdAsync(request.AccountId, cancellationToken);
 
-        if (account.CphNumbersHeldFor(businessId).Count == 0)
-            throw new ForbiddenException("You can only see who has access to a business you are the CPH holder for.");
+        if ((await appointments.HoldingsAdministeredAsync(account, businessId, cancellationToken)).Count == 0)
+            throw new ForbiddenException("You can only see who has access to a business you administer.");
 
         // Only CPH holders who have signed in have an account, so only they are known here.
         var holders = (await userAccounts.FindAsync(

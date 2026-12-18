@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using FluentAssertions;
 using KeeperData.Application.Commands.Delegations;
 using KeeperData.Application.Queries.Delegations;
@@ -40,9 +41,12 @@ public class AcceptInvitationTests
         _accounts.Setup(x => x.FindBySubjectAsync("subject", It.IsAny<CancellationToken>())).ReturnsAsync(_recipient);
         _accounts.Setup(x => x.GetByIdAsync("inviter", It.IsAny<CancellationToken>())).ReturnsAsync(_inviter);
         _delegations.Setup(x => x.TryRespondAsync(_invitation, "recipient", "active", It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _delegations
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
     }
     private Task<KeeperData.Core.DTOs.DelegationDto> Accept(string email = "ivy@example.com") =>
-        new AcceptInvitationCommandHandler(new InvitationResponseService(_delegations.Object, _accounts.Object)).Handle(new(Id, "subject", email), default);
+        new AcceptInvitationCommandHandler(new InvitationResponseService(_delegations.Object, _accounts.Object, new AppointmentService(_delegations.Object, Mock.Of<IGenericRepository<AppointmentRejectionDocument>>()))).Handle(new(Id, "subject", email), default);
 
     [Fact]
     public async Task AcceptBindsRecipientAndRecordsOfferedRoleHoldingsAndOutcomeAtomically()
