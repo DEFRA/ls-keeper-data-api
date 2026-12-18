@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using KeeperData.Core.Documents;
 using KeeperData.Core.DTOs;
 using KeeperData.Core.Exceptions;
@@ -7,7 +8,8 @@ namespace KeeperData.Application.Queries.Delegations;
 
 public class GetDelegationsQueryHandler(
     IDelegationsRepository delegations,
-    IUserAccountsRepository userAccounts)
+    IUserAccountsRepository userAccounts,
+    AppointmentService appointments)
     : IQueryHandler<GetDelegationsQuery, List<DelegationDto>>
 {
     public async Task<List<DelegationDto>> Handle(GetDelegationsQuery request, CancellationToken cancellationToken)
@@ -15,8 +17,8 @@ public class GetDelegationsQueryHandler(
         // The caller only tells us who is asking, so their right to see the list is checked here.
         var account = await userAccounts.GetByIdAsync(request.AccountId, cancellationToken);
 
-        if (account.CphNumbersHeldFor(request.BusinessId).Count == 0)
-            throw new ForbiddenException("You can only see who has access to a business you are the CPH holder for.");
+        if ((await appointments.HoldingsAdministeredAsync(account, request.BusinessId, cancellationToken)).Count == 0)
+            throw new ForbiddenException("You can only see who has access to a business you administer.");
 
         var found = await delegations.FindAsync(x => x.BusinessId == request.BusinessId, cancellationToken);
 

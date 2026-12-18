@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace KeeperData.Api.Controllers.RequestDtos.Delegations;
 
 /// <summary>
-/// An invitation for a person to be a delegate.
+/// An invitation for a person to be a delegate or a keeper administrator.
 /// </summary>
 public class CreateDelegationRequest
 {
@@ -27,6 +27,13 @@ public class CreateDelegationRequest
     /// <example>tom.brown@example.com</example>
     [JsonPropertyName("delegateEmail")]
     public string? DelegateEmail { get; set; }
+
+    /// <summary>
+    /// delegate (the default) or keeper-administrator.
+    /// </summary>
+    /// <example>delegate</example>
+    [JsonPropertyName("role")]
+    public string? Role { get; set; }
 
     /// <summary>
     /// The holdings to give access to.

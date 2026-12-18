@@ -167,6 +167,106 @@ public class DelegationsEndpointTests : IClassFixture<AppTestFixture>
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task CreateDelegation_WithARole_DispatchesIt()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(It.Is<CreateDelegationCommand>(c => c.Role == "keeper-administrator"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto
+            {
+                Id = "delegation-id",
+                BusinessId = "C1000001",
+                DelegateName = "Tom Brown",
+                DelegateEmail = "tom@example.com",
+                Role = "keeper-administrator",
+                Status = "invited"
+            });
+
+        var response = await _client.PostAsJsonAsync("/api/v2/delegations", new
+        {
+            delegatorAccountId = "account-id",
+            businessId = "C1000001",
+            delegateName = "Tom Brown",
+            delegateEmail = "tom@example.com",
+            role = " keeper-administrator ",
+            cphNumbers = new[] { "12/345/0001" }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task CreateDelegation_WithNoRole_DispatchesDelegate()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(It.Is<CreateDelegationCommand>(c => c.Role == "delegate"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto
+            {
+                Id = "delegation-id",
+                BusinessId = "C1000001",
+                DelegateName = "Tom Brown",
+                DelegateEmail = "tom@example.com",
+                Role = "delegate",
+                Status = "invited"
+            });
+
+        (await PostAsync()).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task CheckAppointment_WithNoCredentials_Returns401()
+    {
+        var response = await _client.PostAsJsonAsync("/api/v2/delegations/eligibility", new { });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task CheckAppointment_DispatchesTheTrimmedRequestAndReturnsTheAnswer()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(
+                new CheckAppointmentCommand("account-id", "C1000001", "Tom Brown", "tom@example.com", "keeper-administrator"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AppointmentCheckDto { Eligible = false, Reason = "existing" });
+
+        var response = await _client.PostAsJsonAsync("/api/v2/delegations/eligibility", new
+        {
+            appointerAccountId = "account-id",
+            businessId = "C1000001",
+            name = " Tom Brown ",
+            email = " tom@example.com ",
+            role = "keeper-administrator"
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<AppointmentCheckDto>();
+        result.Should().BeEquivalentTo(new { Eligible = false, Reason = "existing" });
+    }
+
+    [Fact]
+    public async Task CheckAppointment_WhenForbidden_Returns403()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(It.IsAny<CheckAppointmentCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ForbiddenException("no"));
+
+        var response = await _client.PostAsJsonAsync("/api/v2/delegations/eligibility", new
+        {
+            appointerAccountId = "account-id",
+            businessId = "C1000001",
+            name = "Tom Brown",
+            email = "tom@example.com",
+            role = "delegate"
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private Task<HttpResponseMessage> PostAsync() => _client.PostAsJsonAsync("/api/v2/delegations", new
     {
         delegatorAccountId = "account-id",

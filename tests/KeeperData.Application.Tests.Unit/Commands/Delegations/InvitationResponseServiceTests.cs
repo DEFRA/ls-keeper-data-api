@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using FluentAssertions;
 using KeeperData.Application.Commands.Delegations;
 using KeeperData.Core.Documents;
@@ -28,9 +29,12 @@ public class InvitationResponseServiceTests
         _accounts.Setup(x => x.FindBySubjectAsync("subject", It.IsAny<CancellationToken>())).ReturnsAsync(_recipient);
         _accounts.Setup(x => x.GetByIdAsync("holder", It.IsAny<CancellationToken>())).ReturnsAsync(_holder);
         _delegations.Setup(x => x.TryRespondAsync(_invitation, "recipient", It.IsAny<string>(), It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _delegations
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
     }
     private Task<KeeperData.Core.DTOs.DelegationDto> Respond(InvitationDecision decision) =>
-        new InvitationResponseService(_delegations.Object, _accounts.Object, _clock).RespondAsync(new AcceptInvitationCommand(Id, "subject", "ivy@example.com"), decision, default);
+        new InvitationResponseService(_delegations.Object, _accounts.Object, new AppointmentService(_delegations.Object, Mock.Of<IGenericRepository<AppointmentRejectionDocument>>(), _clock), _clock).RespondAsync(new AcceptInvitationCommand(Id, "subject", "ivy@example.com"), decision, default);
     private void NoWrite() => _delegations.Verify(x => x.TryRespondAsync(It.IsAny<DelegationDocument>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Theory]
@@ -58,6 +62,29 @@ public class InvitationResponseServiceTests
     {
         _invitation.Role = role;
         if (empty) _invitation.CphNumbers.Clear();
+        await ((Func<Task>)(() => Respond(InvitationDecision.Accept))).Should().ThrowAsync<ConflictException>();
+        NoWrite();
+    }
+    [Fact]
+    public async Task KeeperAdministratorInvitationCanBeAccepted()
+    {
+        _invitation.Role = "keeper-administrator";
+        (await Respond(InvitationDecision.Accept)).Role.Should().Be("keeper-administrator");
+        _delegations.Verify(x => x.TryRespondAsync(_invitation, "recipient", "active", It.Is<DelegationAuditEntry>(a => a.Role == "keeper-administrator"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+    [Fact]
+    public async Task InviterWhoIsAnActiveKeeperAdministratorCanStillGrantAccess()
+    {
+        _holder.CphAssociations = [];
+        _delegations
+            .Setup(x => x.FindActiveAsync("holder", "C1", "keeper-administrator", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DelegationDocument { Id = "ka", BusinessId = "C1", DelegatorAccountId = "x", DelegateName = "H", DelegateEmail = "h@example.com", DelegateAccountId = "holder", Role = "keeper-administrator", Status = "active", CphNumbers = ["12/345/0001"] }]);
+        (await Respond(InvitationDecision.Accept)).Status.Should().Be("active");
+    }
+    [Fact]
+    public async Task InviterWhoNoLongerAdministersTheHoldingsCannotActivate()
+    {
+        _holder.CphAssociations = [];
         await ((Func<Task>)(() => Respond(InvitationDecision.Accept))).Should().ThrowAsync<ConflictException>();
         NoWrite();
     }

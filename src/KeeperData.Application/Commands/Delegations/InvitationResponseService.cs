@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using KeeperData.Core.Documents;
 using KeeperData.Core.DTOs;
 using KeeperData.Core.Exceptions;
@@ -11,6 +12,7 @@ public enum InvitationDecision { Accept, Decline }
 public sealed class InvitationResponseService(
     IDelegationsRepository delegations,
     IUserAccountsRepository accounts,
+    AppointmentService appointments,
     TimeProvider? timeProvider = null)
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
@@ -68,9 +70,10 @@ public sealed class InvitationResponseService(
 
     private async Task EnsureOfferedAccessAsync(DelegationDocument invitation, CancellationToken cancellationToken)
     {
+        // The inviter must still administer every holding offered, as its CPH holder or a keeper administrator.
         var inviter = await accounts.GetByIdAsync(invitation.DelegatorAccountId, cancellationToken);
-        var held = inviter.CphNumbersHeldFor(invitation.BusinessId);
-        if (invitation.Role != DelegationRoles.Delegate || invitation.CphNumbers.Count == 0 || !invitation.CphNumbers.TrueForAll(held.Contains))
+        var administered = await appointments.HoldingsAdministeredAsync(inviter, invitation.BusinessId, cancellationToken);
+        if (!DelegationRoles.Appointable.Contains(invitation.Role) || invitation.CphNumbers.Count == 0 || !invitation.CphNumbers.TrueForAll(administered.Contains))
             throw new ConflictException("The offered access is no longer available.");
     }
 }

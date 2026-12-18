@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using FluentAssertions;
 using KeeperData.Application.Commands.Delegations;
 using KeeperData.Core.Documents;
@@ -24,8 +25,11 @@ public class CreateDelegationCommandTests
     private readonly CancellationToken _token = CancellationToken.None;
     private readonly Mock<IDelegationsRepository> _delegations = new();
     private readonly Mock<IUserAccountsRepository> _userAccounts = new();
+    private readonly Mock<IGenericRepository<AppointmentRejectionDocument>> _rejections = new();
+    private readonly List<DelegationDocument> _keeperAdministrators = [];
     private readonly CreateDelegationCommandHandler _sut;
     private DelegationDocument? _added;
+    private AppointmentRejectionDocument? _rejected;
 
     private readonly UserAccountDocument _delegator = new()
     {
@@ -50,7 +54,22 @@ public class CreateDelegationCommandTests
 
         _delegations.Setup(x => x.TryExpireAsync(It.IsAny<DelegationDocument>(), It.IsAny<DateTime>(), _token)).ReturnsAsync(true);
 
-        _sut = new CreateDelegationCommandHandler(_delegations.Object, _userAccounts.Object);
+        _delegations
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), BusinessId, "keeper-administrator", _token))
+            .ReturnsAsync((string accountId, string _, string _, CancellationToken _) =>
+                _keeperAdministrators.Where(x => x.DelegateAccountId == accountId).ToList());
+        _delegations
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.Is<string>(b => b != BusinessId), It.IsAny<string>(), _token))
+            .ReturnsAsync([]);
+        _rejections
+            .Setup(x => x.AddAsync(It.IsAny<AppointmentRejectionDocument>(), _token))
+            .Callback<AppointmentRejectionDocument, CancellationToken>((d, _) => _rejected = d)
+            .Returns(Task.CompletedTask);
+
+        _sut = new CreateDelegationCommandHandler(
+            _delegations.Object,
+            _userAccounts.Object,
+            new AppointmentService(_delegations.Object, _rejections.Object));
     }
 
     [Fact]
@@ -114,6 +133,10 @@ public class CreateDelegationCommandTests
 
         (await act.Should().ThrowAsync<DomainException>()).WithMessage("You cannot appoint yourself.");
         _added.Should().BeNull();
+        _rejected!.Reason.Should().Be("self");
+        _rejected.Outcome.Should().Be("rejected");
+        _rejected.ActorAccountId.Should().Be(AccountId);
+        _rejected.RecipientEmail.Should().Be("jane@example.com");
     }
 
     [Theory]
@@ -127,6 +150,63 @@ public class CreateDelegationCommandTests
 
         await act.Should().ThrowAsync<ConflictException>();
         _added.Should().BeNull();
+        _rejected.Should().BeEquivalentTo(new
+        {
+            ActorAccountId = AccountId,
+            ActorName = "Jane Farmer",
+            RecipientName = "Tom Brown",
+            RecipientEmail = "tom.brown@example.com",
+            BusinessId,
+            Role = "delegate",
+            CphNumbers = new[] { Cph },
+            Reason = "existing",
+            Outcome = "rejected"
+        });
+    }
+
+    [Fact]
+    public async Task GivenACphHolder_WhenAppointingAKeeperAdministrator_ThenTheInvitationIsForThatRole()
+    {
+        var result = await _sut.Handle(Command() with { Role = "keeper-administrator" }, _token);
+
+        result.Role.Should().Be("keeper-administrator");
+        _added!.AuditTrail.Should().ContainSingle().Which.Role.Should().Be("keeper-administrator");
+    }
+
+    [Fact]
+    public async Task GivenAnActiveKeeperAdministrator_WhenInvitingOnTheirHoldings_ThenTheInvitationIsCreated()
+    {
+        _delegator.CphAssociations = [];
+        KeeperAdministrator("active", "12/345/0007");
+
+        var result = await _sut.Handle(Command() with { CphNumbers = ["12/345/0007"], Role = "keeper-administrator" }, _token);
+
+        result.Status.Should().Be("invited");
+        _added!.DelegatorAccountId.Should().Be(AccountId);
+    }
+
+    [Fact]
+    public async Task GivenAKeeperAdministrator_WhenInvitingOnAHoldingTheyWereNotGiven_ThenItIsForbidden()
+    {
+        _delegator.CphAssociations = [];
+        KeeperAdministrator("active", "12/345/0007");
+
+        var act = () => _sut.Handle(Command() with { CphNumbers = ["12/345/0007", "12/345/0008"] }, _token);
+
+        await act.Should().ThrowAsync<ForbiddenException>();
+        _added.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GivenADelegate_WhenInviting_ThenItIsForbidden()
+    {
+        // Only active keeper administrator appointments are looked up: a delegate administers nothing.
+        _delegator.CphAssociations = [];
+
+        var act = () => _sut.Handle(Command() with { CphNumbers = ["12/345/0007"] }, _token);
+
+        await act.Should().ThrowAsync<ForbiddenException>();
+        _rejected.Should().BeNull();
     }
 
     [Fact]
@@ -174,7 +254,9 @@ public class CreateDelegationCommandTests
         Command() with { DelegateName = "" },
         Command() with { DelegateEmail = "not-an-email" },
         Command() with { CphNumbers = [] },
-        Command() with { CphNumbers = ["123"] }
+        Command() with { CphNumbers = ["123"] },
+        Command() with { Role = "cph-holder" },
+        Command() with { Role = "" }
     ];
 
     [Theory]
@@ -183,6 +265,20 @@ public class CreateDelegationCommandTests
         new CreateDelegationCommandValidator().Validate(command).IsValid.Should().BeFalse();
 
     private static CreateDelegationCommand Command() => new(AccountId, BusinessId, "Tom Brown", Email, [Cph]);
+
+    private void KeeperAdministrator(string status, params string[] cphNumbers) =>
+        _keeperAdministrators.Add(new DelegationDocument
+        {
+            Id = Guid.NewGuid().ToString(),
+            BusinessId = BusinessId,
+            DelegatorAccountId = "someone-else",
+            DelegateName = "Jane Farmer",
+            DelegateEmail = "jane@example.com",
+            DelegateAccountId = AccountId,
+            Role = "keeper-administrator",
+            Status = status,
+            CphNumbers = [.. cphNumbers]
+        });
 
     private static CphAssociationDocument Association(string cph, string role, string partyId) =>
         new() { IdentifierId = cph, CphNumber = cph, Role = role, PartyId = partyId };
