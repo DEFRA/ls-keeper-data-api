@@ -14,7 +14,13 @@ public interface IDelegationsRepository : IGenericRepository<DelegationDocument>
     Task<DelegationDocument?> FindLiveAsync(string businessId, string delegateEmail, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Finds an account's active delegations for a business in a role.
+    /// Finds an account's active delegations for a business.
     /// </summary>
-    Task<List<DelegationDocument>> FindActiveAsync(string accountId, string businessId, string role, CancellationToken cancellationToken = default);
+    Task<List<DelegationDocument>> FindActiveAsync(string accountId, string businessId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stores an active delegation's changed roles with the audit entry, in one write. False if the
+    /// delegation is no longer active, or has changed since it was read.
+    /// </summary>
+    Task<bool> TryChangeRolesAsync(DelegationDocument delegation, string role, List<string>? keeperAdministratorCphNumbers, DelegationAuditEntry audit, CancellationToken cancellationToken = default);
 }

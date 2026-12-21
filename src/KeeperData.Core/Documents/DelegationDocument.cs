@@ -55,6 +55,15 @@ public class DelegationDocument : IEntity, IContainsIndexes
     [JsonPropertyName("cphNumbers")]
     public List<string> CphNumbers { get; set; } = [];
 
+    /// <summary>
+    /// The holdings a delegate has been promoted to keeper administrator on, when that is only some of them
+    /// (LKPR-433, US-KA-07). Null when Role applies to every holding. Use AdministeredCphNumbers to read it.
+    /// </summary>
+    [BsonElement("keeperAdministratorCphNumbers")]
+    [JsonPropertyName("keeperAdministratorCphNumbers")]
+    [BsonIgnoreIfNull]
+    public List<string>? KeeperAdministratorCphNumbers { get; set; }
+
     [BsonElement("status")]
     [JsonPropertyName("status")]
     public required string Status { get; set; }
@@ -183,4 +192,5 @@ public static class DelegationAuditActions
     public const string InvitationDeclined = "invitation-declined";
     public const string InvitationCreated = "invitation-created";
     public const string InvitationExpired = "invitation-expired";
+    public const string PromotedToKeeperAdministrator = "promoted-to-keeper-administrator";
 }

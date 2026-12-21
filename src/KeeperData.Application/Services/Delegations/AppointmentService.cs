@@ -28,10 +28,9 @@ public sealed class AppointmentService(
         if (account is null || account.Deleted)
             return administered;
 
-        var appointments = await delegations.FindActiveAsync(
-            account.Id, businessId, DelegationRoles.KeeperAdministrator, cancellationToken);
+        var active = await delegations.FindActiveAsync(account.Id, businessId, cancellationToken);
 
-        administered.UnionWith(appointments.SelectMany(x => x.CphNumbers));
+        administered.UnionWith(active.SelectMany(x => x.AdministeredCphNumbers()));
 
         return administered;
     }
