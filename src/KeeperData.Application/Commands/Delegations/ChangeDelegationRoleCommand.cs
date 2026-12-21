@@ -8,8 +8,9 @@ using KeeperData.Core.Repositories;
 namespace KeeperData.Application.Commands.Delegations;
 
 /// <summary>
-/// Promotes a delegate to keeper administrator on some of their holdings (LKPR-433, US-KA-07). Their role on
-/// their other holdings does not change.
+/// Promotes a delegate to keeper administrator on some of their holdings (LKPR-433, US-KA-07), or changes a
+/// keeper administrator back to a delegate on one (LKPR-438). Their role on their other holdings does not
+/// change.
 /// </summary>
 public record ChangeDelegationRoleCommand(
     string DelegationId,
@@ -23,10 +24,13 @@ public class ChangeDelegationRoleCommandValidator : AbstractValidator<ChangeDele
     {
         RuleFor(x => x.DelegationId).NotEmpty().MaximumLength(256);
         RuleFor(x => x.ActorAccountId).NotEmpty().MaximumLength(256);
-        // Changing a keeper administrator to a delegate is a separate story (LKPR-438).
-        RuleFor(x => x.Role).Equal(DelegationRoles.KeeperAdministrator)
-            .WithMessage("Role must be keeper-administrator.");
+        RuleFor(x => x.Role).Must(x => x is DelegationRoles.KeeperAdministrator or DelegationRoles.Delegate)
+            .WithMessage("Role must be keeper-administrator or delegate.");
         RuleFor(x => x.CphNumbers).NotEmpty();
+        // Each holding is a separate change when taking the role away (LKPR-438).
+        RuleFor(x => x.CphNumbers).Must(x => x.Count <= 1)
+            .When(x => x.Role == DelegationRoles.Delegate && x.CphNumbers is not null)
+            .WithMessage("Change a keeper administrator to a delegate on one holding at a time.");
         RuleForEach(x => x.CphNumbers).NotEmpty().Matches(CreateDelegationCommandValidator.CphNumberRegex());
     }
 }
@@ -56,28 +60,29 @@ public class ChangeDelegationRoleCommandHandler(
             throw new ConflictException(Changed);
 
         var administered = delegation.AdministeredCphNumbers();
-        var promoted = request.CphNumbers.Distinct().Except(administered).ToList();
+        var promoting = request.Role == DelegationRoles.KeeperAdministrator;
+        var changed = request.CphNumbers.Distinct().Where(x => administered.Contains(x) != promoting).ToList();
 
-        if (promoted.Count == 0)
-            return delegation.ToDto(); // A retry of a promotion already made, with no second audit entry.
+        if (changed.Count == 0)
+            return delegation.ToDto(); // A retry of a change already made, with no second audit entry.
 
-        administered.AddRange(promoted);
+        administered = promoting ? [.. administered, .. changed] : [.. administered.Except(changed)];
 
-        // Once they administer every holding, their role says so on its own.
+        // The list is only needed when they administer some holdings and not others.
         var everywhere = delegation.CphNumbers.TrueForAll(administered.Contains);
-        var role = everywhere ? DelegationRoles.KeeperAdministrator : delegation.Role;
-        var some = everywhere ? null : administered;
+        var role = everywhere ? DelegationRoles.KeeperAdministrator : DelegationRoles.Delegate;
+        var some = everywhere || administered.Count == 0 ? null : administered;
 
         var audit = new DelegationAuditEntry
         {
             Date = _clock.GetUtcNow().UtcDateTime,
-            Action = DelegationAuditActions.PromotedToKeeperAdministrator,
+            Action = promoting ? DelegationAuditActions.PromotedToKeeperAdministrator : DelegationAuditActions.DemotedToDelegate,
             ActorAccountId = actor.Id,
             ActorName = actor.DisplayName ?? actor.Email,
             RecipientEmail = delegation.DelegateEmail,
             BusinessId = delegation.BusinessId,
-            Role = DelegationRoles.KeeperAdministrator,
-            CphNumbers = promoted,
+            Role = request.Role,
+            CphNumbers = changed,
             Outcome = delegation.Status
         };
 
@@ -91,7 +96,7 @@ public class ChangeDelegationRoleCommandHandler(
     }
 
     /// <summary>
-    /// The caller only tells us who is acting, so their right to promote is checked here: they must
+    /// The caller only tells us who is acting, so their right to change roles is checked here: they must
     /// administer every holding, as its CPH holder or a keeper administrator for it.
     /// </summary>
     private async Task<UserAccountDocument> GetActorAsync(

@@ -37,7 +37,7 @@ public class DelegationDto
 
     /// <summary>
     /// Those of cphNumbers on which the person is a keeper administrator, or will be once they accept: all of
-    /// them when role is keeper-administrator, or the ones a delegate has been promoted on.
+    /// them when role is keeper-administrator, or only some for a delegate.
     /// </summary>
     [JsonPropertyName("keeperAdministratorCphNumbers")]
     public List<string> KeeperAdministratorCphNumbers { get; set; } = [];

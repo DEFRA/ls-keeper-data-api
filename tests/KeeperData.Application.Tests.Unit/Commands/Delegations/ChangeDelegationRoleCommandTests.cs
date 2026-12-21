@@ -112,6 +112,73 @@ public class ChangeDelegationRoleCommandTests
     }
 
     [Fact]
+    public async Task GivenAKeeperAdministratorOnEveryHolding_WhenDemotingOnOne_ThenTheyKeepTheRestAndItIsAudited()
+    {
+        _delegation.Role = "keeper-administrator";
+
+        var result = await _sut.Handle(Demote(First), _token);
+
+        result.Role.Should().Be("delegate");
+        result.CphNumbers.Should().Equal(First, Second, Third);
+        result.KeeperAdministratorCphNumbers.Should().Equal(Second, Third);
+        _written!.Value.Role.Should().Be("delegate");
+        _written.Value.Some.Should().Equal(Second, Third);
+        _written.Value.Audit.Should().BeEquivalentTo(new
+        {
+            Action = "demoted-to-delegate",
+            ActorAccountId = AccountId,
+            ActorName = "Jane Farmer",
+            RecipientEmail = "tom@example.com",
+            BusinessId,
+            Role = "delegate",
+            CphNumbers = new[] { First },
+            Outcome = "active"
+        });
+    }
+
+    [Theory]
+    [InlineData("delegate")]
+    [InlineData("keeper-administrator")]
+    public async Task GivenTheLastHoldingTheyAdminister_WhenDemoting_ThenTheyAreOnlyADelegate(string role)
+    {
+        _delegation.Role = role;
+        _delegation.CphNumbers = role == "delegate" ? [First, Second] : [First];
+        _delegation.KeeperAdministratorCphNumbers = role == "delegate" ? [First] : null;
+
+        var result = await _sut.Handle(Demote(First), _token);
+
+        result.Role.Should().Be("delegate");
+        result.CphNumbers.Should().Contain(First);
+        result.KeeperAdministratorCphNumbers.Should().BeEmpty();
+        _written!.Value.Some.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GivenTheyAreAlreadyADelegate_WhenDemoting_ThenNothingIsWritten()
+    {
+        (await _sut.Handle(Demote(First), _token)).Role.Should().Be("delegate");
+
+        _written.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GivenAnActorWhoDoesNotAdministerIt_WhenDemoting_ThenItIsForbidden()
+    {
+        _delegation.Role = "keeper-administrator";
+
+        await Refused<ForbiddenException>(Demote(Third));
+    }
+
+    [Fact]
+    public async Task GivenTheirOwnDelegation_WhenDemoting_ThenItIsRefused()
+    {
+        _delegation.Role = "keeper-administrator";
+        _delegation.DelegateAccountId = AccountId;
+
+        await Refused<DomainException>(Demote(First));
+    }
+
+    [Fact]
     public async Task GivenAKeeperAdministratorOnSomeHoldings_WhenPromoting_ThenOnlyThoseAreAllowed()
     {
         _actor.CphAssociations = [];
@@ -187,7 +254,6 @@ public class ChangeDelegationRoleCommandTests
     [InlineData("", "a", First, "keeper-administrator")]
     [InlineData("d", "", First, "keeper-administrator")]
     [InlineData("d", "a", "not-a-cph", "keeper-administrator")]
-    [InlineData("d", "a", First, "delegate")]
     [InlineData("d", "a", First, "cph-holder")]
     public void GivenAnInvalidCommand_ThenItFailsValidation(string delegation, string actor, string cph, string role) =>
         new ChangeDelegationRoleCommandValidator().Validate(new ChangeDelegationRoleCommand(delegation, actor, [cph], role))
@@ -198,8 +264,14 @@ public class ChangeDelegationRoleCommandTests
         new ChangeDelegationRoleCommandValidator().Validate(Command()).IsValid.Should().BeFalse();
 
     [Fact]
-    public void GivenAValidCommand_ThenItPassesValidation() =>
-        new ChangeDelegationRoleCommandValidator().Validate(Command(First)).IsValid.Should().BeTrue();
+    public void GivenAValidCommand_ThenItPassesValidation()
+    {
+        var validator = new ChangeDelegationRoleCommandValidator();
+
+        validator.Validate(Command(First, Second)).IsValid.Should().BeTrue();
+        validator.Validate(Demote(First)).IsValid.Should().BeTrue();
+        validator.Validate(Demote(First, Second)).IsValid.Should().BeFalse("each holding is a separate change");
+    }
 
     private async Task Refused<TException>(ChangeDelegationRoleCommand command) where TException : Exception
     {
@@ -211,6 +283,9 @@ public class ChangeDelegationRoleCommandTests
 
     private static ChangeDelegationRoleCommand Command(params string[] cphNumbers) =>
         new(DelegationId, AccountId, cphNumbers, "keeper-administrator");
+
+    private static ChangeDelegationRoleCommand Demote(params string[] cphNumbers) =>
+        Command(cphNumbers) with { Role = "delegate" };
 
     private static CphAssociationDocument Holds(string cph) =>
         new() { IdentifierId = cph, CphNumber = cph, Role = "holder", PartyId = BusinessId };

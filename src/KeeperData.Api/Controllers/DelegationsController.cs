@@ -163,13 +163,14 @@ public class DelegationsController(IRequestExecutor executor) : ControllerBase
     }
 
     /// <summary>
-    /// Promote a delegate to keeper administrator on some of their holdings.
+    /// Promote a delegate to keeper administrator on some of their holdings, or change them back on one.
     /// </summary>
     /// <remarks>
     /// The account making the change must administer every holding listed: as its CPH holder, as of their last
     /// logon, or as an active keeper administrator. The change takes effect immediately, and is recorded in the
-    /// delegation's audit trail. The person's role on their other holdings does not change. Holdings they
-    /// already administer are left as they are, so a retry succeeds. No email is sent.
+    /// delegation's audit trail. The person's role on their other holdings does not change. Holdings where
+    /// they already have the role are left as they are, so a retry succeeds. A keeper administrator is changed
+    /// to a delegate on one holding at a time, and keeps access to it. No email is sent.
     /// </remarks>
     /// <param name="delegationId">The delegation which gives the person access.</param>
     /// <param name="request">The new role, and the holdings.</param>

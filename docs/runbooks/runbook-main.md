@@ -291,7 +291,7 @@ Rollbacks are handled be redeploying the previous version through the CDP Portal
   - `GET /api/v2/user-accounts/{subject}` - Retrieve a user account by subject
   - `POST /api/v2/delegations` - Invite a person to be a delegate or keeper administrator on holdings the inviter administers
   - `POST /api/v2/delegations/eligibility` - Check a person can be appointed, recording any refusal
-  - `PUT /api/v2/delegations/{delegationId}/role` - Promote a delegate to keeper administrator on some of their holdings
+  - `PUT /api/v2/delegations/{delegationId}/role` - Promote a delegate to keeper administrator on some of their holdings, or change them back on one
   - `POST /api/admin/sqlite-cache/refresh` - Force a cache refresh (requires `AdminEndpointsEnabled`)
 - **Legacy endpoints** (`/api/sites`, `/api/parties`, `/api/countries`, `/api/sitetypes`, `/api/species`, `/api/reference/*`): disabled by default; return `404` unless `LegacyEndpointsEnabled` is set to `true`. They only ever serve stale data now that ingest has moved to the data-bridge ETL.
 
@@ -401,10 +401,10 @@ POST /api/v2/delegations/eligibility makes the self and existing-access checks b
 
 Both endpoints store each self or existing-access refusal in the `appointmentRejections` MongoDB collection, with the appointer, recipient, business, role, holdings (where chosen), date, reason and outcome. The 403 responses are not recorded there. Completed appointments are recorded in each delegation's audit trail. The collection holds names and email addresses, so do not copy its contents into logs or tickets.
 
-### Promote a delegate to keeper administrator (LKPR-433)
+### Change a person's role (LKPR-433, LKPR-438)
 
-PUT /api/v2/delegations/{delegationId}/role takes `actorAccountId`, `cphNumbers` and `role`, which must be `keeper-administrator`. The actor must administer every holding listed. It returns 403 when they do not, 400 when it is their own delegation, 404 when there is no such delegation, and 409 when the delegation is not active, does not cover every holding listed, or changed while it was being updated. Holdings the person already administers are left as they are, so a retry succeeds without another audit entry.
+PUT /api/v2/delegations/{delegationId}/role takes `actorAccountId`, `cphNumbers` and `role`: `keeper-administrator` to promote a delegate, or `delegate` to change a keeper administrator back, which takes one holding at a time. The actor must administer every holding listed. It returns 403 when they do not, 400 when it is their own delegation, 404 when there is no such delegation, and 409 when the delegation is not active, does not cover every holding listed, or changed while it was being updated. Holdings where the person already has the role are left as they are, so a retry succeeds without another audit entry.
 
-A delegation has one `role`, and `keeperAdministratorCphNumbers` lists the holdings a delegate has been promoted on when that is only some of them. Once they administer every holding, `role` becomes `keeper-administrator` and the list is removed. API responses always give `keeperAdministratorCphNumbers` in full, whichever way it is stored. Existing delegations need no migration.
+A delegation has one `role`, and `keeperAdministratorCphNumbers` lists the holdings a delegate is a keeper administrator on when that is only some of them. Once they administer every holding, `role` becomes `keeper-administrator` and the list is removed. Changing one back makes `role` `delegate` again, with the rest in the list. API responses always give `keeperAdministratorCphNumbers` in full, whichever way it is stored. Existing delegations need no migration.
 
-The roles and a `promoted-to-keeper-administrator` audit entry, with the actor, recipient, holdings and time, are stored in one conditional MongoDB write. Refusals are not recorded. No notification is sent.
+The roles and a `promoted-to-keeper-administrator` or `demoted-to-delegate` audit entry, with the actor, recipient, holdings and time, are stored in one conditional MongoDB write. Refusals are not recorded. No notification is sent.

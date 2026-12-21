@@ -14,13 +14,13 @@ public class ChangeDelegationRoleRequest
     public string? ActorAccountId { get; set; }
 
     /// <summary>
-    /// The holdings to change the role on.
+    /// The holdings to change the role on. Only one when the role is delegate.
     /// </summary>
     [JsonPropertyName("cphNumbers")]
     public List<string>? CphNumbers { get; set; }
 
     /// <summary>
-    /// The new role. Only keeper-administrator for now.
+    /// The new role: keeper-administrator or delegate.
     /// </summary>
     /// <example>keeper-administrator</example>
     [JsonPropertyName("role")]
