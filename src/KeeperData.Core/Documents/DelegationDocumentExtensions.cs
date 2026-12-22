@@ -6,6 +6,20 @@ public static class DelegationDocumentExtensions
 {
     private const string CphHolderRole = "holder";
 
+    /// <summary>A response or withdrawal event stored atomically with the delegation state.</summary>
+    public static DelegationAuditEntry AuditFor(this DelegationDocument invitation, UserAccountDocument actor, string action, string outcome, DateTime now) => new()
+    {
+        Date = now,
+        Action = action,
+        ActorAccountId = actor.Id,
+        ActorName = actor.DisplayName ?? actor.Email,
+        RecipientEmail = invitation.DelegateEmail,
+        BusinessId = invitation.BusinessId,
+        Role = invitation.Role,
+        CphNumbers = [.. invitation.CphNumbers],
+        Outcome = outcome
+    };
+
     /// <summary>
     /// The holdings the account is the CPH holder of for a business. Owner associations do not count.
     /// </summary>

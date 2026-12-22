@@ -187,6 +187,13 @@ public class GetPeopleWithAccessQueryTests
     }
 
     [Fact]
+    public async Task GivenAWithdrawnLatestInvitation_WhenListing_ThenAnOlderInvitationDoesNotReappear()
+    {
+        Stored(Delegation("tom", DelegationStatuses.Invited, 3), Delegation("tom", DelegationStatuses.Withdrawn, 1));
+        (await Handle()).Should().NotContain(x => x.Role == "delegate");
+    }
+
+    [Fact]
     public async Task GivenAnotherBusinessesDelegation_WhenListing_ThenItIsLeftOut()
     {
         Stored(Delegation("tom", DelegationStatuses.Invited, 1, "C2000002"));

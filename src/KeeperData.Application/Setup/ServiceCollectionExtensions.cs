@@ -26,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<InvitationResponseService>();
         services.AddScoped<InvitationDetailsService>();
         services.AddScoped<AppointmentService>();
+        services.AddScoped<DelegationManagementService>();
         RegisterValidationConfig(configuration, services);
 
         services.AddValidatorsFromAssemblyContaining<IRequestExecutor>();

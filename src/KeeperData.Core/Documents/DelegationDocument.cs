@@ -166,6 +166,7 @@ public static class DelegationStatuses
 {
     public const string Active = "active";
     public const string Declined = "declined";
+    public const string Withdrawn = "withdrawn";
     public const string Invited = "invited";
     public const string Expired = "expired";
 }
@@ -190,6 +191,7 @@ public static class DelegationAuditActions
 {
     public const string InvitationAccepted = "invitation-accepted";
     public const string InvitationDeclined = "invitation-declined";
+    public const string InvitationWithdrawn = "invitation-withdrawn";
     public const string InvitationCreated = "invitation-created";
     public const string InvitationExpired = "invitation-expired";
     public const string PromotedToKeeperAdministrator = "promoted-to-keeper-administrator";

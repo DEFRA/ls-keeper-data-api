@@ -4,6 +4,8 @@ namespace KeeperData.Core.Repositories;
 
 public interface IDelegationsRepository : IGenericRepository<DelegationDocument>
 {
+    Task<bool> TryWithdrawAsync(DelegationDocument invitation, DelegationAuditEntry audit, CancellationToken cancellationToken = default);
+
     Task<bool> TryExpireAsync(DelegationDocument invitation, DateTime now, CancellationToken cancellationToken = default);
 
     Task<bool> TryRespondAsync(DelegationDocument invitation, string accountId, string status, DelegationAuditEntry audit, CancellationToken cancellationToken = default);
