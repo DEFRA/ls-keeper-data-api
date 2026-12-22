@@ -35,6 +35,13 @@ public class DelegationDto
     [JsonPropertyName("cphNumbers")]
     public List<string> CphNumbers { get; set; } = [];
 
+    /// <summary>
+    /// Those of cphNumbers on which the person is a keeper administrator, or will be once they accept: all of
+    /// them when role is keeper-administrator, or only some for a delegate.
+    /// </summary>
+    [JsonPropertyName("keeperAdministratorCphNumbers")]
+    public List<string> KeeperAdministratorCphNumbers { get; set; } = [];
+
     /// <example>invited</example>
     [JsonPropertyName("status")]
     public required string Status { get; set; }

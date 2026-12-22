@@ -18,6 +18,14 @@ public static class DelegationDocumentExtensions
                 .ToHashSet();
 
     /// <summary>
+    /// The delegation's holdings on which the person is a keeper administrator. On the rest they are a delegate.
+    /// </summary>
+    public static List<string> AdministeredCphNumbers(this DelegationDocument doc) =>
+        doc.Role == DelegationRoles.KeeperAdministrator
+            ? [.. doc.CphNumbers]
+            : [.. doc.CphNumbers.Where(x => doc.KeeperAdministratorCphNumbers?.Contains(x) == true)];
+
+    /// <summary>
     /// Each person's latest delegation. A new invitation replaces an expired one, so only the latest counts.
     /// </summary>
     public static List<DelegationDto> LatestPerPerson(this IEnumerable<DelegationDocument> docs, DateTime now) =>
@@ -45,6 +53,7 @@ public static class DelegationDocumentExtensions
         Email = delegation.DelegateEmail,
         Role = delegation.Role,
         CphNumbers = delegation.CphNumbers,
+        KeeperAdministratorCphNumbers = delegation.KeeperAdministratorCphNumbers,
         Status = delegation.Status,
         DelegationId = delegation.Id,
         InvitedBy = delegation.InvitedBy,
@@ -82,6 +91,7 @@ public static class DelegationDocumentExtensions
         DelegateEmail = doc.DelegateEmail,
         Role = doc.Role,
         CphNumbers = doc.CphNumbers,
+        KeeperAdministratorCphNumbers = doc.AdministeredCphNumbers(),
         Status = doc.Status,
         InvitedBy = doc.AuditTrail.Find(x => x.Action == DelegationAuditActions.InvitationCreated)?.ActorName,
         InvitationExpiresDate = doc.InvitationExpiresDate,
