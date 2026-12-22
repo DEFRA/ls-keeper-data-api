@@ -69,4 +69,12 @@ public class DelegationDto
     [JsonPropertyName("holdings")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<InvitationHoldingDto>? Holdings { get; set; }
+
+    /// <summary>
+    /// Whether the invitation covers every holding the business has a CPH holder for, so the recipient can
+    /// be told it is for all of them (LKPR-437). Only set when listing the recipient's own invitations.
+    /// </summary>
+    [JsonPropertyName("coversAllHoldings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CoversAllHoldings { get; set; }
 }

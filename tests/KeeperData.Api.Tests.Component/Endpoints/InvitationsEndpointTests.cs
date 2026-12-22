@@ -187,6 +187,24 @@ public class InvitationsEndpointTests : IDisposable
         _executor.Verify(x => x.ExecuteQuery(new GetMyDelegationsQuery("recipient-subject"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
     }
 
+    [Theory]
+    [InlineData(null, true, 200)]
+    [InlineData("missing", true, 401)]
+    [InlineData("signature", true, 401)]
+    [InlineData("expired", true, 401)]
+    [InlineData("email", true, 401)]
+    [InlineData(null, false, 401)]
+    public async Task WaitingInvitationsRequireVerifiedIdentityAndCannotUseBrowserEmails(string? invalid, bool service, int status)
+    {
+        _executor.Setup(x => x.ExecuteQuery(It.IsAny<GetMyInvitationsQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _client.DefaultRequestHeaders.Clear();
+        if (service) _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        if (invalid != "missing") _client.DefaultRequestHeaders.Add(InvitationAuthentication.TokenHeader, Token(invalid));
+        using var response = await _client.GetAsync("/api/v2/delegations/mine/invitations?email=attacker@example.com");
+        ((int)response.StatusCode).Should().Be(status);
+        _executor.Verify(x => x.ExecuteQuery(new GetMyInvitationsQuery("priya@example.com"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
+    }
+
     [Fact]
     public async Task UnconfiguredRecipientAuthenticationMakesEveryRecipientOperationUnavailable()
     {
@@ -195,7 +213,8 @@ public class InvitationsEndpointTests : IDisposable
         var results = new[]
         {
             await controller.GetInvitation(Id, default), await controller.AcceptInvitation(Id, default),
-            await controller.DeclineInvitation(Id, default), await controller.MyDelegations(default)
+            await controller.DeclineInvitation(Id, default), await controller.MyDelegations(default),
+            await controller.MyInvitations(default)
         };
         foreach (var result in results)
             result.Should().BeOfType<Microsoft.AspNetCore.Mvc.StatusCodeResult>().Which.StatusCode.Should().Be(503);

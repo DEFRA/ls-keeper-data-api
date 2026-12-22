@@ -100,6 +100,25 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
         return Ok(await executor.ExecuteQuery(new GetMyDelegationsQuery(identity.Subject!), cancellationToken));
     }
 
+    /// <summary>List invitations waiting for the verified recipient identity.</summary>
+    /// <remarks>
+    /// Requires service authentication and a signed Defra ID token in X-Defra-Id-Token.
+    /// Returns only invitations sent to the verified email that are still open and not expired,
+    /// enriched with business and holding names where available. This GET grants no access.
+    /// </remarks>
+    [HttpGet("mine/invitations")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(List<DelegationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> MyInvitations(CancellationToken cancellationToken)
+    {
+        var identity = await RecipientIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteQuery(new GetMyInvitationsQuery(identity.Email!), cancellationToken));
+    }
+
     private async Task<(string? Subject, string? Email, IActionResult? Error)> RecipientIdentity()
     {
         if (await schemes.GetSchemeAsync(InvitationAuthentication.Scheme) is null)
