@@ -30,7 +30,7 @@ public class InvitationResponseServiceTests
         _accounts.Setup(x => x.GetByIdAsync("holder", It.IsAny<CancellationToken>())).ReturnsAsync(_holder);
         _delegations.Setup(x => x.TryRespondAsync(_invitation, "recipient", It.IsAny<string>(), It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _delegations
-            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
     }
     private Task<KeeperData.Core.DTOs.DelegationDto> Respond(InvitationDecision decision) =>
@@ -77,7 +77,7 @@ public class InvitationResponseServiceTests
     {
         _holder.CphAssociations = [];
         _delegations
-            .Setup(x => x.FindActiveAsync("holder", "C1", "keeper-administrator", It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindActiveAsync("holder", "C1", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new DelegationDocument { Id = "ka", BusinessId = "C1", DelegatorAccountId = "x", DelegateName = "H", DelegateEmail = "h@example.com", DelegateAccountId = "holder", Role = "keeper-administrator", Status = "active", CphNumbers = ["12/345/0001"] }]);
         (await Respond(InvitationDecision.Accept)).Status.Should().Be("active");
     }

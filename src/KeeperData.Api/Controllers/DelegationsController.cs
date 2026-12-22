@@ -161,4 +161,45 @@ public class DelegationsController(IRequestExecutor executor) : ControllerBase
 
         return Ok(result);
     }
+
+    /// <summary>
+    /// Promote a delegate to keeper administrator on some of their holdings, or change them back on one.
+    /// </summary>
+    /// <remarks>
+    /// The account making the change must administer every holding listed: as its CPH holder, as of their last
+    /// logon, or as an active keeper administrator. The change takes effect immediately, and is recorded in the
+    /// delegation's audit trail. The person's role on their other holdings does not change. Holdings where
+    /// they already have the role are left as they are, so a retry succeeds. A keeper administrator is changed
+    /// to a delegate on one holding at a time, and keeps access to it. No email is sent.
+    /// </remarks>
+    /// <param name="delegationId">The delegation which gives the person access.</param>
+    /// <param name="request">The new role, and the holdings.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <response code="200">The delegation, with the new roles.</response>
+    /// <response code="400">The account tried to change its own role.</response>
+    /// <response code="401">Access token is not set or invalid.</response>
+    /// <response code="403">The account does not administer every holding listed.</response>
+    /// <response code="404">There is no such delegation.</response>
+    /// <response code="409">The delegation is not active, does not cover every holding listed, or has just changed.</response>
+    /// <response code="422">The request body failed validation.</response>
+    /// <response code="500">The server encountered an unexpected error</response>
+    [HttpPut("{delegationId}/role")]
+    [ProducesResponseType(typeof(DelegationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> ChangeRole(string delegationId, [FromBody] ChangeDelegationRoleRequest request, CancellationToken cancellationToken)
+    {
+        var result = await executor.ExecuteCommand(new ChangeDelegationRoleCommand(
+            DelegationId: delegationId,
+            ActorAccountId: request.ActorAccountId ?? string.Empty,
+            CphNumbers: request.CphNumbers ?? [],
+            Role: request.Role?.Trim() ?? string.Empty), cancellationToken);
+
+        return Ok(result);
+    }
 }

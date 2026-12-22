@@ -34,7 +34,7 @@ public class CheckAppointmentCommandTests
     {
         _userAccounts.Setup(x => x.GetByIdAsync(AccountId, _token)).ReturnsAsync(_appointer);
         _delegations
-            .Setup(x => x.FindActiveAsync(AccountId, BusinessId, "keeper-administrator", _token))
+            .Setup(x => x.FindActiveAsync(AccountId, BusinessId, _token))
             .ReturnsAsync(() => [.. _keeperAdministrators]);
         _rejections
             .Setup(x => x.AddAsync(It.IsAny<AppointmentRejectionDocument>(), _token))

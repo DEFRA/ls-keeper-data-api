@@ -55,11 +55,11 @@ public class CreateDelegationCommandTests
         _delegations.Setup(x => x.TryExpireAsync(It.IsAny<DelegationDocument>(), It.IsAny<DateTime>(), _token)).ReturnsAsync(true);
 
         _delegations
-            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), BusinessId, "keeper-administrator", _token))
-            .ReturnsAsync((string accountId, string _, string _, CancellationToken _) =>
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), BusinessId, _token))
+            .ReturnsAsync((string accountId, string _, CancellationToken _) =>
                 _keeperAdministrators.Where(x => x.DelegateAccountId == accountId).ToList());
         _delegations
-            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.Is<string>(b => b != BusinessId), It.IsAny<string>(), _token))
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.Is<string>(b => b != BusinessId), _token))
             .ReturnsAsync([]);
         _rejections
             .Setup(x => x.AddAsync(It.IsAny<AppointmentRejectionDocument>(), _token))

@@ -42,7 +42,7 @@ public class DeclineInvitationTests
         _accounts.Setup(x => x.GetByIdAsync("inviter", It.IsAny<CancellationToken>())).ReturnsAsync(_inviter);
         _delegations.Setup(x => x.TryRespondAsync(_invitation, "recipient", "declined", It.IsAny<DelegationAuditEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _delegations
-            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
     }
     private Task<KeeperData.Core.DTOs.DelegationDto> Decline(string email = "ivy@example.com") =>

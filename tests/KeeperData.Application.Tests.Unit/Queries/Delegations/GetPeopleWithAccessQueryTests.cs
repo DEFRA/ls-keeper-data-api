@@ -60,9 +60,9 @@ public class GetPeopleWithAccessQueryTests
                 _stored.Where(predicate.Compile()).ToList());
 
         _delegations
-            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string accountId, string businessId, string role, CancellationToken _) =>
-                _stored.Where(x => x.DelegateAccountId == accountId && x.BusinessId == businessId && x.Status == "active" && x.Role == role).ToList());
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string accountId, string businessId, CancellationToken _) =>
+                _stored.Where(x => x.DelegateAccountId == accountId && x.BusinessId == businessId && x.Status == "active").ToList());
 
         _sut = new GetPeopleWithAccessQueryHandler(
             _delegations.Object,

@@ -32,5 +32,5 @@ public partial class CreateDelegationCommandValidator : AbstractValidator<Create
     }
 
     [GeneratedRegex(@"^\d{2}/\d{3}/\d{4}\z")]
-    private static partial Regex CphNumberRegex();
+    internal static partial Regex CphNumberRegex();
 }
