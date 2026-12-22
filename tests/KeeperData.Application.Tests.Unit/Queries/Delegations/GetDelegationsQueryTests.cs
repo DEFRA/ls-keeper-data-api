@@ -33,7 +33,7 @@ public class GetDelegationsQueryTests
     {
         _userAccounts.Setup(x => x.GetByIdAsync(AccountId, It.IsAny<CancellationToken>())).ReturnsAsync(_account);
         _delegations
-            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _sut = new GetDelegationsQueryHandler(
             _delegations.Object,

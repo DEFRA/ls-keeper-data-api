@@ -92,6 +92,40 @@ public class DelegationsRepositoryTests
         invitation.Status = "invited"; invitation.InvitationExpiresDate = now.AddSeconds(1); match(invitation).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(1, true, false)]
+    [InlineData(0, false, true)]
+    public async Task RoleChangeNeedsAnActiveUnchangedDelegationAndWritesTheAuditWithIt(long modified, bool expected, bool everywhere)
+    {
+        FilterDefinition<DelegationDocument>? captured = null;
+        UpdateDefinition<DelegationDocument>? change = null;
+        _database.MockCollection<DelegationDocument>()
+            .Setup(x => x.UpdateOneAsync(It.IsAny<FilterDefinition<DelegationDocument>>(), It.IsAny<UpdateDefinition<DelegationDocument>>(), It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
+            .Callback<FilterDefinition<DelegationDocument>, UpdateDefinition<DelegationDocument>, UpdateOptions, CancellationToken>((filter, update, _, _) => { captured = filter; change = update; })
+            .ReturnsAsync(new UpdateResult.Acknowledged(1, modified, null));
+        var read = DateTime.UtcNow.AddDays(-1);
+        var delegation = Delegation("live");
+        delegation.Status = "active";
+        delegation.LastUpdatedDate = read;
+        var audit = new DelegationAuditEntry { Date = DateTime.UtcNow, Action = "promoted-to-keeper-administrator", ActorName = "Jane", RecipientEmail = "tom@example.com", BusinessId = "C1", Role = "keeper-administrator", Outcome = "active" };
+
+        (await _sut.TryChangeRolesAsync(delegation, "delegate", everywhere ? null : ["12/345/0001"], audit)).Should().Be(expected);
+
+        var match = ((ExpressionFilterDefinition<DelegationDocument>)captured!).Expression.Compile();
+        var stored = Delegation("live");
+        stored.Status = "active";
+        stored.LastUpdatedDate = read;
+        match(stored).Should().BeTrue();
+        stored.LastUpdatedDate = read.AddSeconds(1); match(stored).Should().BeFalse();
+        stored.LastUpdatedDate = read; stored.Status = "revoked"; match(stored).Should().BeFalse();
+        var registry = MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry;
+        var update = change!.Render(new RenderArgs<DelegationDocument>(registry.GetSerializer<DelegationDocument>(), registry)).AsBsonDocument;
+        update["$set"]["role"].AsString.Should().Be("delegate");
+        update["$push"]["auditTrail"]["action"].AsString.Should().Be("promoted-to-keeper-administrator");
+        update.Contains("$unset").Should().Be(everywhere);
+        update["$set"].AsBsonDocument.Contains("keeperAdministratorCphNumbers").Should().Be(!everywhere);
+    }
+
     private void SetupFind(params DelegationDocument[] found) =>
         _database.MockCollection<DelegationDocument>()
             .Setup(x => x.FindAsync(

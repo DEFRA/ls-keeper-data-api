@@ -29,6 +29,13 @@ public class PersonWithAccessDto
     public List<string> CphNumbers { get; set; } = [];
 
     /// <summary>
+    /// Those of cphNumbers on which the person is a keeper administrator, or will be once they accept: all of
+    /// them when role is keeper-administrator, or only some for a delegate.
+    /// </summary>
+    [JsonPropertyName("keeperAdministratorCphNumbers")]
+    public List<string> KeeperAdministratorCphNumbers { get; set; } = [];
+
+    /// <summary>
     /// active, invited or expired. A CPH holder is always active.
     /// </summary>
     /// <example>active</example>

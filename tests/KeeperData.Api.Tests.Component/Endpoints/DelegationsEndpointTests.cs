@@ -267,6 +267,71 @@ public class DelegationsEndpointTests : IClassFixture<AppTestFixture>
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task ChangeRole_WithNoCredentials_Returns401()
+    {
+        var response = await _client.PutAsJsonAsync("/api/v2/delegations/delegation-id/role", new { });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ChangeRole_DispatchesTheRequestAndReturnsTheNewRoles()
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(
+                It.Is<ChangeDelegationRoleCommand>(c =>
+                    c.DelegationId == "delegation-id" &&
+                    c.ActorAccountId == "account-id" &&
+                    c.CphNumbers.Single() == "12/345/0001" &&
+                    c.Role == "keeper-administrator"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto
+            {
+                Id = "delegation-id",
+                BusinessId = "C1000001",
+                DelegateName = "Tom Brown",
+                DelegateEmail = "tom@example.com",
+                Role = "delegate",
+                Status = "active",
+                KeeperAdministratorCphNumbers = ["12/345/0001"]
+            });
+
+        var response = await PutRoleAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<DelegationDto>())!.KeeperAdministratorCphNumbers.Should().Equal("12/345/0001");
+    }
+
+    [Theory]
+    [InlineData("forbidden", HttpStatusCode.Forbidden)]
+    [InlineData("notfound", HttpStatusCode.NotFound)]
+    [InlineData("conflict", HttpStatusCode.Conflict)]
+    [InlineData("domain", HttpStatusCode.BadRequest)]
+    public async Task ChangeRole_WhenRefused_ReturnsTheMatchingStatus(string kind, HttpStatusCode expected)
+    {
+        _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        _executor
+            .Setup(x => x.ExecuteCommand(It.IsAny<ChangeDelegationRoleCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(kind switch
+            {
+                "forbidden" => new ForbiddenException("no"),
+                "notfound" => new NotFoundException("no"),
+                "conflict" => new ConflictException("no"),
+                _ => new DomainException("no")
+            });
+
+        (await PutRoleAsync()).StatusCode.Should().Be(expected);
+    }
+
+    private Task<HttpResponseMessage> PutRoleAsync() => _client.PutAsJsonAsync("/api/v2/delegations/delegation-id/role", new
+    {
+        actorAccountId = "account-id",
+        cphNumbers = new[] { "12/345/0001" },
+        role = " keeper-administrator "
+    });
+
     private Task<HttpResponseMessage> PostAsync() => _client.PostAsJsonAsync("/api/v2/delegations", new
     {
         delegatorAccountId = "account-id",

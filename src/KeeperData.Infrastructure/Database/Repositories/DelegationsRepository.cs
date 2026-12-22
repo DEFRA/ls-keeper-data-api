@@ -44,9 +44,25 @@ public class DelegationsRepository(
         return FindOneAsync(x => x.LiveKey == liveKey, cancellationToken);
     }
 
-    public Task<List<DelegationDocument>> FindActiveAsync(string accountId, string businessId, string role, CancellationToken cancellationToken = default) =>
+    public Task<List<DelegationDocument>> FindActiveAsync(string accountId, string businessId, CancellationToken cancellationToken = default) =>
         FindAsync(x => x.DelegateAccountId == accountId &&
                        x.BusinessId == businessId &&
-                       x.Status == DelegationStatuses.Active &&
-                       x.Role == role, cancellationToken);
+                       x.Status == DelegationStatuses.Active, cancellationToken);
+
+    public async Task<bool> TryChangeRolesAsync(DelegationDocument delegation, string role, List<string>? keeperAdministratorCphNumbers, DelegationAuditEntry audit, CancellationToken cancellationToken = default)
+    {
+        // The new roles were worked out from the delegation as it was read, so a change made since then wins.
+        var filter = Builders<DelegationDocument>.Filter.Where(x =>
+            x.Id == delegation.Id && x.Status == DelegationStatuses.Active &&
+            x.LastUpdatedDate == delegation.LastUpdatedDate);
+        var update = Builders<DelegationDocument>.Update
+            .Set(x => x.Role, role)
+            .Set(x => x.LastUpdatedDate, audit.Date)
+            .Push(x => x.AuditTrail, audit);
+        update = keeperAdministratorCphNumbers is null
+            ? update.Unset(x => x.KeeperAdministratorCphNumbers)
+            : update.Set(x => x.KeeperAdministratorCphNumbers, keeperAdministratorCphNumbers);
+        var result = await _collection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
+        return result.ModifiedCount == 1;
+    }
 }
