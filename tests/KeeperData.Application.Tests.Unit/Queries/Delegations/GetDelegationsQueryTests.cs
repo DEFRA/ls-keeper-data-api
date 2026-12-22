@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using FluentAssertions;
 using KeeperData.Application.Queries.Delegations;
 using KeeperData.Core.Documents;
@@ -31,7 +32,13 @@ public class GetDelegationsQueryTests
     public GetDelegationsQueryTests()
     {
         _userAccounts.Setup(x => x.GetByIdAsync(AccountId, It.IsAny<CancellationToken>())).ReturnsAsync(_account);
-        _sut = new GetDelegationsQueryHandler(_delegations.Object, _userAccounts.Object);
+        _delegations
+            .Setup(x => x.FindActiveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _sut = new GetDelegationsQueryHandler(
+            _delegations.Object,
+            _userAccounts.Object,
+            new AppointmentService(_delegations.Object, Mock.Of<IGenericRepository<AppointmentRejectionDocument>>()));
     }
 
     [Fact]
@@ -93,7 +100,9 @@ public class GetDelegationsQueryTests
         var act = () => _sut.Handle(query, CancellationToken.None);
 
         await act.Should().ThrowAsync<ForbiddenException>();
-        _delegations.VerifyNoOtherCalls();
+        _delegations.Verify(
+            x => x.FindAsync(It.IsAny<Expression<Func<DelegationDocument, bool>>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     private Task<List<KeeperData.Core.DTOs.DelegationDto>> Handle() =>

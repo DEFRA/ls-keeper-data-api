@@ -289,7 +289,8 @@ Rollbacks are handled be redeploying the previous version through the CDP Portal
   - `GET /api/v2/holdings/{county}/{parish}/{holding}` - Retrieve holding details by CPH
   - `POST /api/v2/user-accounts` - Ensure a user account exists
   - `GET /api/v2/user-accounts/{subject}` - Retrieve a user account by subject
-  - `POST /api/v2/delegations` - Invite a person to be a delegate on a CPH holder's holdings
+  - `POST /api/v2/delegations` - Invite a person to be a delegate or keeper administrator on holdings the inviter administers
+  - `POST /api/v2/delegations/eligibility` - Check a person can be appointed, recording any refusal
   - `POST /api/admin/sqlite-cache/refresh` - Force a cache refresh (requires `AdminEndpointsEnabled`)
 - **Legacy endpoints** (`/api/sites`, `/api/parties`, `/api/countries`, `/api/sitetypes`, `/api/species`, `/api/reference/*`): disabled by default; return `404` unless `LegacyEndpointsEnabled` is set to `true`. They only ever serve stale data now that ingest has moved to the data-bridge ETL.
 
@@ -380,7 +381,7 @@ recipient isolation, read-only expiry, unavailable invitations and missing names
 
 ### Invitation acceptance (LKPR-425)
 
-POST /api/v2/delegations/{invitationId}/accept requires service credentials and the recipient signed ID token. Subject and email come only from token verification. The account must exist with matching subject/email; the inviter must still hold all offered CPHs in their current association snapshot. Acceptance binds an active Delegate relationship to that account and records the audit event in one conditional MongoDB write. No CPH-holder associations are modified. GET /api/v2/delegations/mine exposes only active relationships bound to the verified subject account. Existing holding/service endpoints must use this delegated permission model before granting access; the UI currently exposes a delegated-holdings overview, not livestock record operations.
+POST /api/v2/delegations/{invitationId}/accept requires service credentials and the recipient signed ID token. Subject and email come only from token verification. The account must exist with matching subject/email; the inviter must still administer all offered CPHs, as a CPH holder in their current association snapshot or as an active keeper administrator (see LKPR-392 below). Acceptance binds an active relationship, in the offered role (delegate or keeper administrator), to that account and records the audit event in one conditional MongoDB write. No CPH-holder associations are modified. GET /api/v2/delegations/mine exposes only active relationships bound to the verified subject account. Existing holding/service endpoints must use this delegated permission model before granting access; the UI currently exposes a delegated-holdings overview, not livestock record operations.
 
 Retries of an already accepted invitation by the same account succeed without another audit entry. Wrong recipients return 404; expired/withdrawn/concurrently changed invitations return 409. Re-invitation expiry also uses a conditional write, so it cannot overwrite a concurrent acceptance. Administrator status is visible via the existing business delegation list; email notifications remain separate Notify work.
 
@@ -388,3 +389,13 @@ Retries of an already accepted invitation by the same account succeed without an
 ### Decline invitation (LKPR-426)
 
 POST /api/v2/delegations/{invitationId}/decline uses the same independently verified recipient identity. It atomically records declined status and an invitation-declined audit event and unsets liveKey, permitting a new invitation. No active relationship or CPH-holder association is created. Repeated declines by the bound recipient are idempotent; active/expired/withdrawn invitations cannot be declined. The existing business delegation list exposes the declined outcome to the inviter.
+
+### Appoint keeper administrators (LKPR-392)
+
+An account administers a holding when it is the CPH holder, or an active keeper administrator for that holding. Only an administrator can invite people to a holding or list a business's people and delegations. Delegates administer nothing.
+
+POST /api/v2/delegations takes an optional `role`: `delegate` (the default) or `keeper-administrator`. It returns 403 when the inviter does not administer every offered holding, 400 when they invite themselves, and 409 when the person already has access or an invitation waiting.
+
+POST /api/v2/delegations/eligibility makes the self and existing-access checks before holdings are chosen. It returns 200 with `eligible` and, when refused, a `reason` of `self` or `existing`. It returns 403 when the appointer administers nothing in the business.
+
+Both endpoints store each self or existing-access refusal in the `appointmentRejections` MongoDB collection, with the appointer, recipient, business, role, holdings (where chosen), date, reason and outcome. The 403 responses are not recorded there. Completed appointments are recorded in each delegation's audit trail. The collection holds names and email addresses, so do not copy its contents into logs or tickets.

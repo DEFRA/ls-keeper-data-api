@@ -43,4 +43,10 @@ public class DelegationsRepository(
 
         return FindOneAsync(x => x.LiveKey == liveKey, cancellationToken);
     }
+
+    public Task<List<DelegationDocument>> FindActiveAsync(string accountId, string businessId, string role, CancellationToken cancellationToken = default) =>
+        FindAsync(x => x.DelegateAccountId == accountId &&
+                       x.BusinessId == businessId &&
+                       x.Status == DelegationStatuses.Active &&
+                       x.Role == role, cancellationToken);
 }

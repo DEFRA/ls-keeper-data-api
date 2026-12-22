@@ -1,3 +1,4 @@
+using KeeperData.Application.Services.Delegations;
 using KeeperData.Core.Documents;
 using KeeperData.Core.DTOs;
 using KeeperData.Core.Exceptions;
@@ -8,7 +9,8 @@ namespace KeeperData.Application.Commands.Delegations;
 
 public class CreateDelegationCommandHandler(
     IDelegationsRepository delegations,
-    IUserAccountsRepository userAccounts)
+    IUserAccountsRepository userAccounts,
+    AppointmentService appointments)
     : ICommandHandler<CreateDelegationCommand, DelegationDto>
 {
     public const int InvitationDays = 7; // LKPR-430
@@ -17,16 +19,20 @@ public class CreateDelegationCommandHandler(
 
     public async Task<DelegationDto> Handle(CreateDelegationCommand request, CancellationToken cancellationToken)
     {
-        var delegator = await userAccounts.GetByIdAsync(request.DelegatorAccountId, cancellationToken);
-
         var cphNumbers = request.CphNumbers.Distinct().ToList();
-        EnsureCanDelegate(delegator, request.BusinessId, cphNumbers);
+        var delegator = await GetDelegatorAsync(request, cphNumbers, cancellationToken);
+
+        var appointment = new Appointment(request.BusinessId, request.DelegateName, request.DelegateEmail, request.Role, cphNumbers);
 
         if (string.Equals(delegator.Email, request.DelegateEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            await appointments.RecordRejectionAsync(delegator, appointment, AppointmentRejectionReasons.Self, cancellationToken);
             throw new DomainException("You cannot appoint yourself.");
+        }
 
         var now = DateTime.UtcNow;
-        await ClearExpiredInvitationAsync(request, now, cancellationToken);
+        if (!await TryClearExpiredInvitationAsync(request, now, cancellationToken))
+            await RejectAsExistingAsync(delegator, appointment, null, cancellationToken);
 
         var delegation = BuildInvitation(request, delegator, cphNumbers, now);
 
@@ -36,41 +42,61 @@ public class CreateDelegationCommandHandler(
         }
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {
-            throw new ConflictException(AlreadyLive, ex);
+            await RejectAsExistingAsync(delegator, appointment, ex, cancellationToken);
         }
 
         return delegation.ToDto();
     }
 
     /// <summary>
-    /// The caller only tells us who is acting, so their right to delegate is checked here: they must be
-    /// the CPH holder, for this business, of every holding. Owner associations do not count.
+    /// The caller only tells us who is acting, so their right to delegate is checked here: they must
+    /// administer, for this business, every holding, as its CPH holder or a keeper administrator for it.
+    /// Owner associations do not count, and delegates administer nothing.
     /// </summary>
-    private static void EnsureCanDelegate(UserAccountDocument? delegator, string businessId, List<string> cphNumbers)
+    private async Task<UserAccountDocument> GetDelegatorAsync(
+        CreateDelegationCommand request,
+        List<string> cphNumbers,
+        CancellationToken cancellationToken)
     {
-        var held = delegator.CphNumbersHeldFor(businessId);
+        var delegator = await userAccounts.GetByIdAsync(request.DelegatorAccountId, cancellationToken);
+        var administered = await appointments.HoldingsAdministeredAsync(delegator, request.BusinessId, cancellationToken);
 
-        if (!cphNumbers.TrueForAll(held.Contains))
-            throw new ForbiddenException("You can only give access to holdings you are the CPH holder for.");
+        if (delegator is null || cphNumbers.Count == 0 || !cphNumbers.TrueForAll(administered.Contains))
+            throw new ForbiddenException("You can only give access to holdings you administer.");
+
+        return delegator;
     }
 
-    private async Task ClearExpiredInvitationAsync(CreateDelegationCommand request, DateTime now, CancellationToken cancellationToken)
+    private async Task RejectAsExistingAsync(
+        UserAccountDocument delegator,
+        Appointment appointment,
+        Exception? cause,
+        CancellationToken cancellationToken)
+    {
+        await appointments.RecordRejectionAsync(delegator, appointment, AppointmentRejectionReasons.Existing, cancellationToken);
+        throw cause is null ? new ConflictException(AlreadyLive) : new ConflictException(AlreadyLive, cause);
+    }
+
+    /// <summary>
+    /// Closes the person's invitation if it lapsed. False if they already have access or an invitation
+    /// waiting.
+    /// </summary>
+    private async Task<bool> TryClearExpiredInvitationAsync(CreateDelegationCommand request, DateTime now, CancellationToken cancellationToken)
     {
         var existing = await delegations.FindLiveAsync(request.BusinessId, request.DelegateEmail, cancellationToken);
 
         if (existing is null)
-            return;
+            return true;
 
         if (existing.Status != DelegationStatuses.Invited || existing.InvitationExpiresDate > now)
-            throw new ConflictException(AlreadyLive);
+            return false;
 
         existing.Status = DelegationStatuses.Expired;
         existing.LiveKey = null;
         existing.LastUpdatedDate = now;
         existing.AuditTrail.Add(Audit(existing, DelegationAuditActions.InvitationExpired, null, "System", existing.InvitationExpiresDate));
 
-        if (!await delegations.TryExpireAsync(existing, now, cancellationToken))
-            throw new ConflictException(AlreadyLive);
+        return await delegations.TryExpireAsync(existing, now, cancellationToken);
     }
 
     private static DelegationDocument BuildInvitation(
@@ -86,7 +112,7 @@ public class CreateDelegationCommandHandler(
             DelegatorAccountId = delegator.Id,
             DelegateName = request.DelegateName,
             DelegateEmail = request.DelegateEmail.ToLowerInvariant(),
-            Role = DelegationRoles.Delegate,
+            Role = request.Role,
             CphNumbers = cphNumbers,
             Status = DelegationStatuses.Invited,
             LiveKey = DelegationDocument.BuildLiveKey(request.BusinessId, request.DelegateEmail),

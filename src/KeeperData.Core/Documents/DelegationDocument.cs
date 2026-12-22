@@ -164,6 +164,17 @@ public static class DelegationStatuses
 public static class DelegationRoles
 {
     public const string Delegate = "delegate";
+
+    /// <summary>
+    /// Administers the business on the holdings they were given, as a CPH holder does: they can see who has
+    /// access and appoint delegates and other keeper administrators (LKPR-392, US-KA-01).
+    /// </summary>
+    public const string KeeperAdministrator = "keeper-administrator";
+
+    /// <summary>
+    /// The roles a person can be invited to.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Appointable = [KeeperAdministrator, Delegate];
 }
 
 public static class DelegationAuditActions

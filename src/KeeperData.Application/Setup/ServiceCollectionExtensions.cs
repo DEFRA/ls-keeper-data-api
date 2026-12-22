@@ -5,6 +5,7 @@ using KeeperData.Application.Configuration;
 using KeeperData.Application.Queries.Countries.Adapters;
 using KeeperData.Application.Queries.Parties.Adapters;
 using KeeperData.Application.Queries.Sites.Adapters;
+using KeeperData.Application.Services.Delegations;
 using KeeperData.Application.Services.UserAccounts;
 using KeeperData.Core.Services;
 using Microsoft.Extensions.Configuration;
@@ -24,6 +25,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRequestExecutor, RequestExecutor>();
         services.AddScoped<InvitationResponseService>();
         services.AddScoped<InvitationDetailsService>();
+        services.AddScoped<AppointmentService>();
         RegisterValidationConfig(configuration, services);
 
         services.AddValidatorsFromAssemblyContaining<IRequestExecutor>();
