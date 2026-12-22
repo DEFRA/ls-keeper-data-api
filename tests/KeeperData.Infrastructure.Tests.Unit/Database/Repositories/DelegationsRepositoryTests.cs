@@ -126,6 +126,34 @@ public class DelegationsRepositoryTests
         update["$set"].AsBsonDocument.Contains("keeperAdministratorCphNumbers").Should().Be(!everywhere);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public async Task WithdrawalCompetesWithResponsesAndStoresAuditAndReleasesLiveKeyInOneWrite(long modified, bool expected)
+    {
+        FilterDefinition<DelegationDocument>? filter = null;
+        UpdateDefinition<DelegationDocument>? update = null;
+        _database.MockCollection<DelegationDocument>()
+            .Setup(x => x.UpdateOneAsync(It.IsAny<FilterDefinition<DelegationDocument>>(), It.IsAny<UpdateDefinition<DelegationDocument>>(), It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
+            .Callback<FilterDefinition<DelegationDocument>, UpdateDefinition<DelegationDocument>, UpdateOptions, CancellationToken>((f, u, _, _) => { filter = f; update = u; })
+            .ReturnsAsync(new UpdateResult.Acknowledged(1, modified, null));
+        var invitation = Delegation("live");
+        var now = DateTime.UtcNow;
+        invitation.InvitationExpiresDate = now.AddDays(1);
+        var audit = invitation.AuditFor(new UserAccountDocument { Id = "holder", Email = "holder@example.com" }, "invitation-withdrawn", "withdrawn", now);
+        (await _sut.TryWithdrawAsync(invitation, audit)).Should().Be(expected);
+        var matches = ((ExpressionFilterDefinition<DelegationDocument>)filter!).Expression.Compile();
+        matches(invitation).Should().BeTrue();
+        foreach (var status in new[] { "active", "declined", "withdrawn", "expired" }) { invitation.Status = status; matches(invitation).Should().BeFalse(); }
+        invitation.Status = "invited"; invitation.InvitationExpiresDate = now; matches(invitation).Should().BeFalse();
+        var registry = MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry;
+        var doc = update!.Render(new RenderArgs<DelegationDocument>(registry.GetSerializer<DelegationDocument>(), registry));
+        doc["$set"]["status"].AsString.Should().Be("withdrawn");
+        doc["$set"].AsBsonDocument.Contains("delegateAccountId").Should().BeFalse();
+        doc["$unset"].AsBsonDocument.Contains("liveKey").Should().BeTrue();
+        doc["$push"]["auditTrail"]["action"].AsString.Should().Be("invitation-withdrawn");
+    }
+
     private void SetupFind(params DelegationDocument[] found) =>
         _database.MockCollection<DelegationDocument>()
             .Setup(x => x.FindAsync(

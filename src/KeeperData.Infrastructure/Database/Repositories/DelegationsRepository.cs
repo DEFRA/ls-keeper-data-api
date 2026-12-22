@@ -13,6 +13,20 @@ public class DelegationsRepository(
         mongoConfig,
         client), IDelegationsRepository
 {
+    public async Task<bool> TryWithdrawAsync(DelegationDocument invitation, DelegationAuditEntry audit, CancellationToken cancellationToken = default)
+    {
+        // Competes with recipient responses on the same pending record; audit and status change together.
+        var filter = Builders<DelegationDocument>.Filter.Where(x =>
+            x.Id == invitation.Id && x.Status == DelegationStatuses.Invited && x.InvitationExpiresDate > audit.Date);
+        var update = Builders<DelegationDocument>.Update
+            .Set(x => x.Status, DelegationStatuses.Withdrawn)
+            .Set(x => x.LastUpdatedDate, audit.Date)
+            .Unset(x => x.LiveKey)
+            .Push(x => x.AuditTrail, audit);
+        var result = await _collection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
+        return result.ModifiedCount == 1;
+    }
+
     public async Task<bool> TryExpireAsync(DelegationDocument invitation, DateTime now, CancellationToken cancellationToken = default)
     {
         var filter = Builders<DelegationDocument>.Filter.Where(x => x.Id == invitation.Id &&

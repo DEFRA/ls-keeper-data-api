@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using FluentAssertions;
@@ -195,11 +196,41 @@ public class InvitationsEndpointTests : IDisposable
         var results = new[]
         {
             await controller.GetInvitation(Id, default), await controller.AcceptInvitation(Id, default),
-            await controller.DeclineInvitation(Id, default), await controller.MyDelegations(default)
+            await controller.DeclineInvitation(Id, default), await controller.MyDelegations(default),
+            await controller.GetManagedDelegation(Id, "C1", default),
+            await controller.WithdrawInvitation(Id, new KeeperData.Api.Controllers.RequestDtos.Delegations.WithdrawInvitationRequest { BusinessId = "C1" }, default)
         };
         foreach (var result in results)
             result.Should().BeOfType<Microsoft.AspNetCore.Mvc.StatusCodeResult>().Which.StatusCode.Should().Be(503);
         _executor.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null, true, 200)]
+    [InlineData("missing", true, 401)]
+    [InlineData("signature", true, 401)]
+    [InlineData("audience", true, 401)]
+    [InlineData("issuer", true, 401)]
+    [InlineData("expired", true, 401)]
+    [InlineData("subject", true, 401)]
+    [InlineData("email", true, 401)]
+    [InlineData(null, false, 401)]
+    public async Task ManagementAndWithdrawalBindTheActorToVerifiedIdentity(string? invalid, bool service, int status)
+    {
+        _executor.Setup(x => x.ExecuteQuery(It.IsAny<GetManagedDelegationQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new InvitationDetailsDto(new DelegationDto { Id = Id, BusinessId = "C1", DelegateName = "Tom", DelegateEmail = "tom@example.com", Role = "delegate", Status = "invited" }, "Business", []));
+        _executor.Setup(x => x.ExecuteCommand(It.IsAny<WithdrawInvitationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DelegationDto { Id = Id, BusinessId = "C1", DelegateName = "Tom", DelegateEmail = "tom@example.com", Role = "delegate", Status = "withdrawn" });
+        _client.DefaultRequestHeaders.Clear();
+        if (service) _client.AddBasicApiKey("ApiKey", "integration-test-secret");
+        if (invalid != "missing") _client.DefaultRequestHeaders.Add(InvitationAuthentication.TokenHeader, Token(invalid));
+        using var managed = await _client.GetAsync($"/api/v2/delegations/{Id}/manage?businessId=C1&subject=attacker&accountId=holder");
+        using var withdrawn = await _client.PostAsJsonAsync($"/api/v2/delegations/{Id}/withdraw", new { businessId = "C1", subject = "attacker", accountId = "holder" });
+        ((int)managed.StatusCode).Should().Be(status);
+        ((int)withdrawn.StatusCode).Should().Be(status);
+        _executor.Verify(x => x.ExecuteQuery(new GetManagedDelegationQuery(Id, "recipient-subject", "C1"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
+        _executor.Verify(x => x.ExecuteCommand(new WithdrawInvitationCommand(Id, "recipient-subject", "C1"), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
+        if (status == 200) { managed.Headers.CacheControl!.NoStore.Should().BeTrue(); withdrawn.Headers.CacheControl!.NoStore.Should().BeTrue(); }
     }
 
     private string Token(string? invalid = null)

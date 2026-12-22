@@ -40,18 +40,7 @@ public sealed class InvitationResponseService(
         // Authority lookup can take time: recheck expiry immediately before writing.
         var now = _clock.GetUtcNow().UtcDateTime;
         EnsurePending(invitation, now);
-        var audit = new DelegationAuditEntry
-        {
-            Date = now,
-            Action = action,
-            ActorAccountId = account.Id,
-            ActorName = account.DisplayName ?? account.Email,
-            RecipientEmail = invitation.DelegateEmail,
-            BusinessId = invitation.BusinessId,
-            Role = invitation.Role,
-            CphNumbers = [.. invitation.CphNumbers],
-            Outcome = status
-        };
+        var audit = invitation.AuditFor(account, action, status, now);
         if (!await delegations.TryRespondAsync(invitation, account.Id, status, audit, cancellationToken))
             throw new ConflictException("This invitation has already changed. Reload it before continuing.");
         invitation.Status = status;

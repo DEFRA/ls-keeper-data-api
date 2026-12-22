@@ -1,4 +1,5 @@
 using KeeperData.Api.Setup;
+using KeeperData.Api.Controllers.RequestDtos.Delegations;
 using KeeperData.Application;
 using KeeperData.Application.Commands.Delegations;
 using KeeperData.Application.Queries.Delegations;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace KeeperData.Api.Controllers;
 
-/// <summary>Recipient invitation access using verified Defra ID identity.</summary>
+/// <summary>Invitation access and delegation management using verified Defra ID identity.</summary>
 [Authorize(Policy = "BasicOrBearer")]
 [ApiController]
 [Route("api/v2/delegations")]
@@ -33,7 +34,7 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> GetInvitation(string invitationId, CancellationToken cancellationToken)
     {
-        var identity = await RecipientIdentity();
+        var identity = await VerifiedIdentity();
         if (identity.Error is not null) return identity.Error;
 
         var result = await executor.ExecuteQuery(
@@ -56,7 +57,7 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> AcceptInvitation(string invitationId, CancellationToken cancellationToken)
     {
-        var identity = await RecipientIdentity();
+        var identity = await VerifiedIdentity();
         if (identity.Error is not null) return identity.Error;
         return Ok(await executor.ExecuteCommand(new AcceptInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
     }
@@ -77,7 +78,7 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> DeclineInvitation(string invitationId, CancellationToken cancellationToken)
     {
-        var identity = await RecipientIdentity();
+        var identity = await VerifiedIdentity();
         if (identity.Error is not null) return identity.Error;
         return Ok(await executor.ExecuteCommand(new DeclineInvitationCommand(invitationId, identity.Subject!, identity.Email!), cancellationToken));
     }
@@ -95,12 +96,47 @@ public class InvitationsController(IRequestExecutor executor, IAuthenticationSch
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> MyDelegations(CancellationToken cancellationToken)
     {
-        var identity = await RecipientIdentity();
+        var identity = await VerifiedIdentity();
         if (identity.Error is not null) return identity.Error;
         return Ok(await executor.ExecuteQuery(new GetMyDelegationsQuery(identity.Subject!), cancellationToken));
     }
 
-    private async Task<(string? Subject, string? Email, IActionResult? Error)> RecipientIdentity()
+    /// <summary>Retrieve a delegation for management by the verified CPH holder or keeper administrator.</summary>
+    /// <remarks>Requires service authentication and a signed X-Defra-Id-Token. Account IDs and subjects from browser input are ignored. The account must administer every offered CPH for this business.</remarks>
+    [HttpGet("{invitationId}/manage")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(InvitationDetailsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> GetManagedDelegation(string invitationId, [FromQuery] string? businessId, CancellationToken cancellationToken)
+    {
+        var identity = await VerifiedIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteQuery(new GetManagedDelegationQuery(invitationId, identity.Subject!, businessId ?? string.Empty), cancellationToken));
+    }
+
+    /// <summary>Withdraw a pending invitation using the verified administrator identity.</summary>
+    /// <remarks>Requires service authentication and a signed X-Defra-Id-Token. Checks authority for every holding. Withdrawal and audit are atomic; a retry adds no second event. Active, declined or expired invitations cannot be withdrawn.</remarks>
+    [HttpPost("{invitationId}/withdraw")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(DelegationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> WithdrawInvitation(string invitationId, [FromBody] WithdrawInvitationRequest request, CancellationToken cancellationToken)
+    {
+        var identity = await VerifiedIdentity();
+        if (identity.Error is not null) return identity.Error;
+        return Ok(await executor.ExecuteCommand(new WithdrawInvitationCommand(invitationId, identity.Subject!, request.BusinessId ?? string.Empty), cancellationToken));
+    }
+
+    private async Task<(string? Subject, string? Email, IActionResult? Error)> VerifiedIdentity()
     {
         if (await schemes.GetSchemeAsync(InvitationAuthentication.Scheme) is null)
             return (null, null, StatusCode(StatusCodes.Status503ServiceUnavailable));

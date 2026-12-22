@@ -408,3 +408,36 @@ PUT /api/v2/delegations/{delegationId}/role takes `actorAccountId`, `cphNumbers`
 A delegation has one `role`, and `keeperAdministratorCphNumbers` lists the holdings a delegate is a keeper administrator on when that is only some of them. Once they administer every holding, `role` becomes `keeper-administrator` and the list is removed. Changing one back makes `role` `delegate` again, with the rest in the list. API responses always give `keeperAdministratorCphNumbers` in full, whichever way it is stored. Existing delegations need no migration.
 
 The roles and a `promoted-to-keeper-administrator` or `demoted-to-delegate` audit entry, with the actor, recipient, holdings and time, are stored in one conditional MongoDB write. Refusals are not recorded. No notification is sent.
+
+
+### Withdraw pending invitations (LKPR-428)
+
+- `GET /api/v2/delegations/{invitationId}/manage?businessId=...` returns the invitation,
+  business and holding details for the authenticated managing account. It never changes state.
+- `POST /api/v2/delegations/{invitationId}/withdraw` accepts `{ "businessId": "..." }`.
+  Both operations require existing service authentication and a signed `X-Defra-Id-Token`.
+  The actor is resolved from the verified token subject; body/query account IDs and subjects
+  cannot override that identity. Reuses `InvitationIdentity` discovery/JWKS configuration.
+- The account must be undeleted and administer every offered holding in the specified
+  business, as a CPH holder, an active keeper administrator, or both. Authority uses the
+  shared AppointmentService and includes per-holding promotions. Revocation/demotion
+  takes effect on the next request; inactive or wrong-business roles grant no authority.
+- A pending, unexpired invitation is conditionally changed to `withdrawn`, with `liveKey`
+  removed and one `invitation-withdrawn` event appended in the same MongoDB write. Original
+  creation history is retained. Audit includes actor ID/name, time, recipient, business,
+  role and holdings. Retrying a completed withdrawal succeeds without another event.
+- Acceptance, decline, expiry and withdrawal compete on the pending status. The losing
+  action returns 409. Active, declined and expired invitations cannot be withdrawn.
+- Withdrawn invitations are absent from `/delegations/people` and active `/delegations/mine`.
+  The existing recipient GET still returns `withdrawn` to the verified recipient so an old
+  link can explain why it is invalid; acceptance and decline return 409. A fresh invitation
+  for the same business/email can be created without deleting the withdrawn record.
+- Management responses are not cacheable. Missing/invalid tokens return 401; unavailable
+  identity configuration returns 503; missing or mismatched invitations return 404;
+  insufficient holding authority returns 403; malformed identifiers/business return 422.
+
+- Recipient inbox scope: LKPR-425's potential journey mentions pending invitations
+  after sign-in or an inbox, but its refinement comments leave this to the prototype.
+  LKPR-437 specifies active approved relationships only. LKPR-428 does not add an inbox;
+  any future pending list must omit withdrawn invitations. The direct recipient link
+  and both response actions already enforce the withdrawn state.

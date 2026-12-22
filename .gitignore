@@ -279,3 +279,4 @@ library.db
 /coverage
 /coverage-report
 /localstack_data/logs/localstack_infra.err
+/.codetolife
